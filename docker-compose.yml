@@ -1,0 +1,27 @@
+services:
+  voyagecore:
+    build: .
+    container_name: voyagecore-app
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3333}:3333"
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3333
+      DB_PATH: /app/data/voyage.db
+      VOYAGE_JWT_SECRET: ${VOYAGE_JWT_SECRET:-}
+      VOYAGE_ENC_KEY: ${VOYAGE_ENC_KEY:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      VOYAGE_ALLOW_DEMO_SEED: ${VOYAGE_ALLOW_DEMO_SEED:-false}
+      VOYAGE_BOOTSTRAP_ADMIN_NAME: ${VOYAGE_BOOTSTRAP_ADMIN_NAME:-}
+      VOYAGE_BOOTSTRAP_ADMIN_EMAIL: ${VOYAGE_BOOTSTRAP_ADMIN_EMAIL:-}
+      VOYAGE_BOOTSTRAP_ADMIN_PASSWORD: ${VOYAGE_BOOTSTRAP_ADMIN_PASSWORD:-}
+      MAX_BACKUPS: ${MAX_BACKUPS:-10}
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3333/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

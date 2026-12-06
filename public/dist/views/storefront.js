@@ -1,0 +1,235 @@
+import { apiRequest } from '../api.js';
+import { bindPixPanel, pixPanel } from '../pix.js';
+import { buildWhatsAppUrl, escapeHtml, formatDate, formatMoney } from '../ui.js';
+import { agencyMetaHtml, packageTerms } from './public_portal.js';
+function storefrontHeader(agency) {
+    return `<header class="storefront-header">
+    <div>
+      <a class="storefront-brand" href="#/public/packages">${escapeHtml(agency.trade_name)}</a>
+      ${agencyMetaHtml(agency)}
+    </div>
+    <a class="storefront-track" href="#/public/track">Já tenho uma reserva</a>
+  </header>`;
+}
+function whatsapp(url, label) {
+    if (!url || !/^https:\/\/wa\.me\/\d{10,15}\?text=/.test(url))
+        return '';
+    return `<a class="btn btn-primary public-whatsapp" href="${escapeHtml(url)}" target="_blank" rel="noopener">${label}</a>`;
+}
+function contactAgency(agency) {
+    const phone = agency.whatsapp || agency.phone;
+    return phone ? whatsapp(buildWhatsAppUrl(phone, 'Olá! Gostaria de saber mais sobre os pacotes.'), 'Falar no WhatsApp') : '';
+}
+function dates(pkg) {
+    return `${formatDate(pkg.departure_date)} a ${formatDate(pkg.return_date)}`;
+}
+function availability(pkg) {
+    if (pkg.status === 'encerrado')
+        return 'Pacote encerrado';
+    if (pkg.seats_available === 0)
+        return 'Lista de espera';
+    return pkg.seats_available === 1 ? '1 vaga disponível' : `${escapeHtml(pkg.seats_available)} vagas disponíveis`;
+}
+function highlights(pkg) {
+    return pkg.highlights.length ? `<ul class="storefront-highlights">${pkg.highlights.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '';
+}
+function price(pkg) {
+    return `<div class="storefront-price"><strong>${formatMoney(pkg.price_cents)}</strong> <span>por pessoa</span></div>
+    ${pkg.installments_max > 1 ? `<div>Até ${escapeHtml(pkg.installments_max)} parcelas com a agência</div>` : ''}`;
+}
+export function storefrontPackageCard(pkg) {
+    return `<article class="card storefront-card">
+    <div class="storefront-destination">${escapeHtml(pkg.destination)}</div>
+    <h2>${escapeHtml(pkg.name)}</h2>
+    <p class="storefront-dates">${dates(pkg)}</p>
+    ${pkg.summary ? `<p>${escapeHtml(pkg.summary)}</p>` : ''}
+    ${highlights(pkg)}
+    <div class="storefront-card-actions">
+      ${price(pkg)}
+      <p>${availability(pkg)}</p>
+      <a class="btn btn-primary" href="#/public/packages/${encodeURIComponent(pkg.id)}">Ver viagem<span class="sr-only"> ${escapeHtml(pkg.name)}</span></a>
+    </div>
+  </article>`;
+}
+function viewError(container, error) {
+    container.innerHTML = `<main class="public-wrap"><p role="alert">${escapeHtml(error instanceof Error ? error.message : 'Não foi possível carregar os pacotes.')}</p>
+    <a href="#/public/packages">Ver pacotes</a></main>`;
+}
+export async function renderPublicPackagesPage(container) {
+    const path = window.location.hash;
+    container.innerHTML = '<main class="public-wrap"><p role="status">Carregando pacotes…</p></main>';
+    try {
+        const { agency, packages } = await apiRequest('GET', '/api/public/packages');
+        if (window.location.hash !== path)
+            return;
+        container.innerHTML = `<main class="public-wrap storefront">
+      ${storefrontHeader(agency)}
+      <h1>Pacotes de viagem</h1>
+      <div class="storefront-filters">
+        <label for="package-search">Buscar viagem <input class="input" id="package-search" type="search" placeholder="Nome ou destino" /></label>
+        <label for="package-availability">Disponibilidade
+          <select class="input" id="package-availability"><option value="all">Todos os pacotes</option><option value="open">Com vagas disponíveis</option></select>
+        </label>
+      </div>
+      <p id="package-results" class="muted" role="status"></p>
+      <div class="storefront-grid" id="storefront-list"></div>
+      ${contactAgency(agency)}
+    </main>`;
+        const search = container.querySelector('#package-search');
+        const filter = container.querySelector('#package-availability');
+        const list = container.querySelector('#storefront-list');
+        const status = container.querySelector('#package-results');
+        const normalized = (value) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const draw = () => {
+            const query = normalized(search.value.trim());
+            const visible = packages.filter((pkg) => (filter.value !== 'open' || pkg.status === 'aberto') &&
+                normalized(pkg.name + ' ' + pkg.destination).includes(query));
+            status.textContent = visible.length ? `${visible.length} ${visible.length === 1 ? 'pacote encontrado' : 'pacotes encontrados'}`
+                : packages.length ? 'Nenhum pacote neste filtro.' : 'A agência ainda não publicou pacotes.';
+            list.innerHTML = visible.map(storefrontPackageCard).join('');
+        };
+        search.addEventListener('input', draw);
+        filter.addEventListener('change', draw);
+        draw();
+    }
+    catch (error) {
+        if (window.location.hash === path)
+            viewError(container, error);
+    }
+}
+export async function renderPublicPackagePage(container, id) {
+    const path = window.location.hash;
+    const route = '/api/public/packages/' + encodeURIComponent(id);
+    container.innerHTML = '<main class="public-wrap"><p role="status">Carregando viagem…</p></main>';
+    try {
+        const pkg = await apiRequest('GET', route);
+        if (window.location.hash !== path)
+            return;
+        container.innerHTML = `<main class="public-wrap storefront">
+      ${storefrontHeader(pkg.agency)}
+      <a href="#/public/packages">← Todos os pacotes</a>
+      <div class="storefront-detail">
+        <article class="card storefront-trip">
+          <div class="storefront-destination">${escapeHtml(pkg.destination)}</div>
+          <h1>${escapeHtml(pkg.name)}</h1>
+          <p class="storefront-dates">${dates(pkg)}</p>
+          ${pkg.summary ? `<p>${escapeHtml(pkg.summary)}</p>` : ''}
+          ${highlights(pkg)}
+          ${packageTerms(pkg.inclusions, pkg.exclusions, 'O que está incluso', 'Não incluso')}
+          ${pkg.discount_tiers.length ? `<section>
+            <h2>Descontos para grupos e famílias</h2>
+            <table class="storefront-discounts"><thead><tr><th scope="col">Viajantes</th><th scope="col">Desconto</th></tr></thead>
+              <tbody>${pkg.discount_tiers.map((tier) => `<tr><td>A partir de ${escapeHtml(tier.min_pax)}</td><td>${escapeHtml(tier.discount_pct.toLocaleString('pt-BR'))}%</td></tr>`).join('')}</tbody>
+            </table></section>` : ''}
+        </article>
+        <section class="card storefront-checkout" aria-labelledby="package-checkout-title">
+          <h2 id="package-checkout-title">Seu pedido</h2>
+          ${price(pkg)}
+          <p>${availability(pkg)}</p>
+          ${pkg.status === 'encerrado' ? '' : `<form id="package-checkout">
+            <label>Nome <input class="input" name="buyer_name" autocomplete="name" maxlength="120" required /></label>
+            <label>WhatsApp <input class="input" name="buyer_phone" type="tel" autocomplete="tel" maxlength="30" required /></label>
+            <label>E-mail <input class="input" name="buyer_email" type="email" autocomplete="email" maxlength="254" required /></label>
+            <label>CPF (opcional) <input class="input" name="buyer_cpf" inputmode="numeric" maxlength="18" /></label>
+            <label>Quantidade de viajantes <input class="input" name="seats_requested" type="number" inputmode="numeric" min="1" step="1" value="1" required /></label>
+            <label>Observação (opcional) <textarea class="input" name="notes" maxlength="800" rows="2"></textarea></label>
+            <div aria-live="polite" class="storefront-total">
+              <span data-checkout-discount></span><strong data-checkout-total></strong>
+              <span data-checkout-wait></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Enviar pedido</button>
+            <p role="alert" data-checkout-error></p>
+          </form>`}
+        </section>
+      </div>
+      ${contactAgency(pkg.agency)}
+    </main>`;
+        const form = container.querySelector('#package-checkout');
+        if (!form)
+            return;
+        const count = form.elements.namedItem('seats_requested');
+        const submit = form.querySelector('button');
+        const errorBox = form.querySelector('[data-checkout-error]');
+        const calculate = () => {
+            const seats = count.valueAsNumber;
+            const valid = Number.isSafeInteger(seats) && seats >= 1 && Number.isSafeInteger(seats * pkg.price_cents);
+            const discount = pkg.discount_tiers.reduce((best, tier) => seats >= tier.min_pax ? Math.max(best, tier.discount_pct) : best, 0);
+            const subtotal = seats * pkg.price_cents;
+            return { seats, valid, discount, total: valid ? subtotal - Math.round(subtotal * (discount / 100)) : 0 };
+        };
+        const refresh = () => {
+            const values = calculate();
+            const wait = values.valid && values.seats > pkg.seats_available;
+            form.querySelector('[data-checkout-discount]').textContent = values.discount ? `Desconto de ${values.discount.toLocaleString('pt-BR')}%` : '';
+            form.querySelector('[data-checkout-total]').textContent = values.valid ? `Total ${formatMoney(values.total)}` : 'Informe uma quantidade válida';
+            form.querySelector('[data-checkout-wait]').textContent = wait ? 'Seu grupo entra na lista de espera.' : '';
+            submit.textContent = wait ? 'Entrar na lista de espera' : 'Enviar pedido';
+        };
+        count.addEventListener('input', refresh);
+        refresh();
+        let attempt;
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const { seats, valid, total } = calculate();
+            if (!valid || submit.disabled)
+                return;
+            const values = new FormData(form);
+            const fields = {
+                buyer_name: String(values.get('buyer_name')).trim(),
+                buyer_email: String(values.get('buyer_email')).trim(),
+                buyer_phone: String(values.get('buyer_phone')).trim(),
+                buyer_cpf: String(values.get('buyer_cpf')).trim() || undefined,
+                seats_requested: seats,
+                notes: String(values.get('notes')).trim() || undefined,
+                expected_total_cents: total,
+            };
+            const signature = JSON.stringify(fields);
+            if (attempt?.signature !== signature) {
+                const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+                attempt = { signature, key };
+            }
+            submit.disabled = true;
+            errorBox.textContent = '';
+            try {
+                const result = await apiRequest('POST', route + '/order', { ...fields, request_key: attempt.key });
+                if (window.location.hash !== path)
+                    return;
+                showConfirmation(container, pkg, result);
+            }
+            catch (error) {
+                errorBox.textContent = error instanceof Error ? error.message : 'Não foi possível enviar. Tente novamente.';
+            }
+            finally {
+                submit.disabled = false;
+            }
+        });
+    }
+    catch (error) {
+        if (window.location.hash === path)
+            viewError(container, error);
+    }
+}
+function showConfirmation(container, pkg, result) {
+    const waiting = result.waitlist_position != null;
+    container.innerHTML = `<main class="public-wrap storefront">
+    ${storefrontHeader(pkg.agency)}
+    <section class="card storefront-confirmation">
+      <h1 tabindex="-1">${waiting ? 'Você entrou na lista de espera' : 'Pedido recebido'}</h1>
+      <p>Código do pedido <strong class="storefront-code">${escapeHtml(result.order_code)}</strong></p>
+      <p>${escapeHtml(pkg.name)} · ${escapeHtml(result.seats_requested)} viajante(s)</p>
+      ${waiting
+        ? `<p>Posição atual na fila <strong>${escapeHtml(result.waitlist_position)}</strong>. A agência entra em contato quando houver vagas para seu grupo.</p>`
+        : `<p>Valor do pedido <strong>${formatMoney(result.total_cents)}</strong>. A agência confirma a reserva após conferir o pedido.</p>`}
+      ${result.pix_payload && result.pix_qr_svg ? pixPanel({
+        payload: result.pix_payload, qr_svg: result.pix_qr_svg, amount_cents: result.total_cents, txid: result.order_code,
+    }) : ''}
+      <div class="storefront-confirmation-actions">
+        ${whatsapp(result.whatsapp_url, 'Enviar pedido no WhatsApp')}
+        <a href="#/public/packages">Voltar aos pacotes</a>
+      </div>
+    </section>
+  </main>`;
+    bindPixPanel(container);
+    container.querySelector('h1')?.focus();
+    window.scrollTo(0, 0);
+}

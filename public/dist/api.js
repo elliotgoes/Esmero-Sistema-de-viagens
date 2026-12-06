@@ -1,0 +1,70 @@
+import { clearSession, getToken } from './state.js';
+export class ApiClientError extends Error {
+    status;
+    code;
+    details;
+    constructor(status, code, message, details) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.details = details;
+    }
+}
+function handleUnauthorized(status, requestToken) {
+    if (status !== 401 || !requestToken || requestToken !== getToken())
+        return;
+    clearSession();
+    window.location.replace('#/login');
+}
+export async function apiRequest(method, path, body) {
+    const headers = {};
+    const token = path.startsWith('/api/public/') ||
+        ['/api/auth/login', '/api/auth/config', '/api/auth/setup'].includes(path)
+        ? null
+        : getToken();
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const rawText = await res.text();
+    let parsed = null;
+    try {
+        parsed = JSON.parse(rawText);
+    }
+    catch {
+        // non-json response
+    }
+    if (!res.ok || !parsed?.ok) {
+        handleUnauthorized(res.status, token);
+        const errCode = parsed?.error?.code ?? 'HTTP_ERROR';
+        const errMsg = parsed?.error?.message ?? `Falha HTTP ${res.status}`;
+        throw new ApiClientError(res.status, errCode, errMsg, parsed?.error?.details);
+    }
+    return parsed.data;
+}
+export async function apiDownload(path, filename) {
+    const token = getToken();
+    const res = await fetch(path, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+        handleUnauthorized(res.status, token);
+        throw new ApiClientError(res.status, 'EXPORT_ERROR', `Falha ao exportar (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+}

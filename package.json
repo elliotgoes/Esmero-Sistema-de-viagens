@@ -1,0 +1,21 @@
+{
+  "name": "voyagecore",
+  "version": "1.0.0",
+  "description": "Sistema funcional completo (backend, motor de regras, SQLite e API REST) para agências de viagem",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build:web": "tsc -p tsconfig.web.json",
+    "build:exe": "node desktop/build_exe.ts",
+    "start": "node src/server.ts",
+    "seed:demo": "node src/demo_seed_cli.ts",
+    "cli": "node src/cli.ts",
+    "db:verify": "node src/db_verify.ts",
+    "test": "node --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2"
+  }
+}

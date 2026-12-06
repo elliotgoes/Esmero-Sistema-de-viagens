@@ -1,0 +1,8 @@
+﻿node_modules/
+release/
+data/
+.tmp_refs/
+*.db
+*.db-wal
+*.db-shm
+.voyage-secrets.json
