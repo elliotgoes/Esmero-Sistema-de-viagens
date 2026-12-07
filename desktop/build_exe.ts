@@ -92,6 +92,7 @@ try {
         fs.renameSync(path.join(previous, entry), path.join(destination, entry));
     } catch (rollbackError) {
       keepStaging = true;
+      // eslint-disable-next-line preserve-caught-error -- AggregateError.errors preserva as duas falhas.
       throw new AggregateError([error, rollbackError], 'Restauração do build pendente em ' + staging);
     }
     throw error;

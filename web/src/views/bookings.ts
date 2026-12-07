@@ -269,7 +269,7 @@ export async function renderBookingDetailPage(
             }).join('')}
           </div>`;
 
-    let tabBodyHtml = '';
+    let tabBodyHtml: string;
 
     if (activeTab === 'ops') {
       tabBodyHtml = `

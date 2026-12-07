@@ -36,6 +36,7 @@ interface OrderRow {
 
 function shortText(value: unknown, field: string, max: number): string {
   const text = assertNonEmpty(value, field);
+  // eslint-disable-next-line no-control-regex -- Rejeita caracteres de controle inválidos no texto.
   if (text.length > max || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(text)) {
     throw new ValidationError(`Revise o campo '${field}'.`);
   }

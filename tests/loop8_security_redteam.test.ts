@@ -204,7 +204,7 @@ test('extratos inválidos retornam 400 e Pix valida limites, acentos e CRC', asy
   assert.equal((await request('GET', `/api/receivables/${installments[0]!.id}/pix`)).status, 400);
   assert.equal((await request('PUT', '/api/settings/agency', { ...settings, pix_key: 'chave inválida' })).status, 400);
   const { payload, qr_svg } = makePix(settings, 999_999_999, 'ESMERO7310');
-  assert.match(payload, /5916ESMERO  SAO JOSE6008SAO LUIS/);
+  assert.match(payload, /5916ESMERO {2}SAO JOSE6008SAO LUIS/);
   assert.equal(crc16('123456789'), 0x29b1);
   assert.equal(parseInt(payload.slice(-4), 16), crc16(payload.slice(0, -4)));
   assert.doesNotMatch(qr_svg, /<script|\son\w+=/i);

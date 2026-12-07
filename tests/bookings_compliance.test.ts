@@ -7,7 +7,6 @@ import {
   BookingStatuses,
   CustomerTypes,
   DocumentTypes,
-  Roles,
   RoomTypes,
   ServiceTypes,
   TravelerCategories,

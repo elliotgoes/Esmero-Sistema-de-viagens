@@ -259,7 +259,7 @@ function tryServeStatic(
     throw new ForbiddenError('Caminho inválido');
   }
 
-  let relFile: string | null = null;
+  let relFile: string;
   let cacheControl = 'no-cache';
   if (pathname === '/' || pathname === '/index.html') {
     relFile = 'index.html';
