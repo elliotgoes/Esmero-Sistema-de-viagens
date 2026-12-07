@@ -30,7 +30,6 @@ const app = process.env.VOYAGE_ALLOW_DEMO_SEED === 'true'
   : openServerApp(dbPath);
 const server = createHttpServer(app, desktopMode ? fileURLToPath(new URL('../public/', import.meta.url)) : undefined);
 let shuttingDown = false;
-let input: ReturnType<typeof createInterface> | undefined;
 let triedFallback = false;
 const retryTimer = process.env.VOYAGE_DISABLE_WEBHOOK_RETRIES === '1'
   ? undefined
@@ -64,7 +63,7 @@ function gracefulShutdown(signal: string, exitCode = 0): void {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(retryTimer);
-  input?.close();
+  input.close();
   process.stdin.pause();
   console.log(`Recebido ${signal}, encerrando VoyageCore...`);
   const forceTimer = setTimeout(() => server.closeAllConnections(), desktopMode ? 2000 : 5000);
@@ -80,7 +79,7 @@ function gracefulShutdown(signal: string, exitCode = 0): void {
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
-input = createInterface({ input: process.stdin, terminal: false });
+const input = createInterface({ input: process.stdin, terminal: false });
 input.on('line', (line) => {
   const command = line.trim();
   if (command === 'exit') {

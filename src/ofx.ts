@@ -103,6 +103,7 @@ function csvEntries(content: string): InputLine[] {
 
 export function parseStatement(text: string, format?: string): StatementEntry[] {
   const content = text.replace(/^\uFEFF/, '').trim();
+  // eslint-disable-next-line no-control-regex -- Rejeita caracteres de controle inválidos no extrato.
   if (!content || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(content)) throw new ValidationError('Extrato vazio ou corrompido.');
   if (format !== undefined && format !== 'ofx' && format !== 'csv') throw new ValidationError('Escolha um extrato OFX ou CSV.');
   const ofx = format === 'ofx' || (format === undefined && /<OFX\b|OFXHEADER:/i.test(content));

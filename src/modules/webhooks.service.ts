@@ -289,7 +289,7 @@ export class WebhooksService {
     if (!delivery) return undefined;
     let status: 'sucesso' | 'falha' = 'falha';
     let httpStatus: number | null = null;
-    let snippet = '';
+    let snippet: string;
 
     try {
       const resp = await this.transport({

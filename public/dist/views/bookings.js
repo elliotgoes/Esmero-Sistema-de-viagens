@@ -111,7 +111,7 @@ export async function renderBookingDetailPage(container, bookingId, router) {
                 return `<span class="step-pill ${cls}">${st.replace(/_/g, ' ').toUpperCase()}</span>`;
             }).join('')}
           </div>`;
-        let tabBodyHtml = '';
+        let tabBodyHtml;
         if (activeTab === 'ops') {
             tabBodyHtml = `
         <div class="card">

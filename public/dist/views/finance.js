@@ -37,7 +37,7 @@ export async function renderFinancePage(container, router) {
         <button class="tab-btn ${tab === 'fiscal' ? 'active' : ''}" data-fin-tab="fiscal">Resumo fiscal (NFS-e)</button>` : ''}
       </div>
     `;
-        let bodyHtml = '';
+        let bodyHtml;
         if (tab === 'receivables') {
             const qs = recStatusFilter ? `?status=${encodeURIComponent(recStatusFilter)}` : '';
             const receivables = await apiRequest('GET', `/api/receivables${qs}`);

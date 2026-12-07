@@ -16,6 +16,7 @@ async function request(
   url: string,
   body?: object,
   token?: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Os testes conferem respostas de rotas com formatos distintos.
 ): Promise<{ status: number; json: any }> {
   const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), {
     method,

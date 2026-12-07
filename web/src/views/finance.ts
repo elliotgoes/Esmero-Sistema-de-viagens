@@ -204,7 +204,7 @@ export async function renderFinancePage(
       </div>
     `;
 
-    let bodyHtml = '';
+    let bodyHtml: string;
 
     if (tab === 'receivables') {
       const qs = recStatusFilter ? `?status=${encodeURIComponent(recStatusFilter)}` : '';

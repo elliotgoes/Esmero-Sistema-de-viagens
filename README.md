@@ -79,17 +79,21 @@ O banco e as chaves ficam em `data/voyage.db` e `data/.voyage-secrets.json`, ao 
 
 ## Desenvolver e verificar
 
-O backend executa TypeScript diretamente no Node e usa `node:sqlite`. A interface é uma SPA em módulos ES. Execute na ordem abaixo, pois os testes HTTP também leem os arquivos compilados.
+O backend executa TypeScript diretamente no Node.js 24 e usa `node:sqlite`. A interface é uma SPA em módulos ES. Depois de clonar, execute na raiz. Os testes usam bancos SQLite temporários e serviços locais, sem contas ou chaves externas.
 
 ```sh
+npm ci
+npm run lint
 npm run typecheck
 npm run build:web
 npm test
-npm run cli
-npm run db:verify
 ```
 
-No Windows, rode `npm run build:exe` antes de `npm test` para incluir as verificações do executável e do Node empacotado.
+No Windows x64, use `npm run build:exe` no lugar de `npm run build:web`. Ele também compila a interface e prepara o executável e o Node portátil usados nos testes.
+
+O GitHub Actions executa essas etapas em Linux e Windows em cada pull request e push para `main`. A verificação compara os arquivos compilados com os publicados em `public/dist`. O job Linux também sobe o Docker Compose com chaves temporárias e verifica a saúde da API, o primeiro acesso e os arquivos da interface. [Workflow de verificação](.github/workflows/ci.yml)
+
+Use `npm run cli` para ensaiar o fluxo de viagem em memória e `npm run db:verify` para conferir a integridade do SQLite.
 
 Use `npm run seed:demo` somente no desenvolvimento. O comando preenche `data/voyage-demo.db` com dados de exemplo. Para abrir essa base isolada, configure `DB_PATH=./data/voyage-demo.db` e execute `npm start`. Nesse banco de teste, o administrador de exemplo é `admin@voyagecore.local` com a senha `Admin@123`.
 
