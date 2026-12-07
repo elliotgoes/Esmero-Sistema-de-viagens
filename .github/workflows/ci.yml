@@ -1,0 +1,71 @@
+name: Verificações do projeto
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Node.js 24 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - name: Instalar dependências do lockfile
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Verificar tipos
+        run: npm run typecheck
+      - name: Compilar a interface
+        if: runner.os == 'Linux'
+        run: npm run build:web
+      - name: Compilar o executável e a interface
+        if: runner.os == 'Windows'
+        run: npm run build:exe
+      - name: Conferir os arquivos gerados
+        run: git -c core.safecrlf=false diff --exit-code -- public/dist
+      - name: Executar testes automatizados
+        run: npm test
+      - name: Verificar inicialização com Docker Compose
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          VOYAGE_JWT_SECRET="$(openssl rand -hex 32)"
+          VOYAGE_ENC_KEY="$(openssl rand -hex 32)"
+          export VOYAGE_JWT_SECRET VOYAGE_ENC_KEY
+          trap 'docker compose down' EXIT
+          docker compose up --build --wait --wait-timeout 90
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+
+          async function get(path) {
+            const response = await fetch('http://127.0.0.1:3333' + path, {
+              signal: AbortSignal.timeout(5_000),
+            });
+            assert.equal(response.status, 200, path);
+            return response;
+          }
+
+          const health = await (await get('/api/health')).json();
+          assert.equal(health.data.status, 'ok');
+          const config = await (await get('/api/auth/config')).json();
+          assert.equal(config.data.needs_setup, true);
+          assert.equal(config.data.demo_mode, false);
+          assert.match(await (await get('/')).text(), /id="app"/);
+          await (await get('/dist/main.js')).arrayBuffer();
+          NODE
