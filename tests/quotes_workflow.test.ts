@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import {
   ConflictError,
   ForbiddenError,
@@ -15,21 +15,21 @@ import {
 
 describe('Cotações, Alçada de Desconto, Roteiro, Expiração, Corporativo e Conversão Atômica (F13–F18, F33)', () => {
   it('gerencia versionamento, alçada de desconto gerencial e conversão atômica com pacote', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const adminCtx = { user: admin.user };
 
       const manager = app.auth.createUser(adminCtx, {
         name: 'Gerente',
         email: 'gerente@voyagecore.local',
-        password: 'Password@123',
+        password: TEST_DEMO_PASSWORD,
         role: Roles.GERENTE,
       });
       const consultant = app.auth.createUser(adminCtx, {
         name: 'Consultor',
         email: 'consultor@voyagecore.local',
-        password: 'Password@123',
+        password: TEST_DEMO_PASSWORD,
         role: Roles.CONSULTOR,
       });
 
@@ -118,15 +118,15 @@ describe('Cotações, Alçada de Desconto, Roteiro, Expiração, Corporativo e C
   });
 
   it('expira cotações vencidas e aplica políticas corporativas de centro de custo', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const mgr = app.auth.createUser(
         { user: admin.user },
         {
           name: 'Gerente',
           email: 'mgr@voyagecore.local',
-          password: 'Password@123',
+          password: TEST_DEMO_PASSWORD,
           role: Roles.GERENTE,
         },
       );
@@ -135,7 +135,7 @@ describe('Cotações, Alçada de Desconto, Roteiro, Expiração, Corporativo e C
         {
           name: 'Consultor',
           email: 'c@voyagecore.local',
-          password: 'Password@123',
+          password: TEST_DEMO_PASSWORD,
           role: Roles.CONSULTOR,
         },
       );

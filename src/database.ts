@@ -1,8 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hashPassword } from './security.ts';
-import { Roles } from './types.ts';
 import { nowIso } from './validators.ts';
 
 let txCounter = 0;
@@ -750,23 +748,5 @@ function migratePackageTemplatesOverbookingCheck(db: DatabaseSync): void {
     throw err;
   } finally {
     db.exec('PRAGMA foreign_keys = ON;');
-  }
-}
-
-export function ensureDefaultAdmin(db: DatabaseSync): void {
-  const countRow = db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number };
-  if (countRow.cnt === 0) {
-    db.prepare(
-      `INSERT INTO users (name, email, password_hash, role, max_discount_pct, commission_rate_pct, active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run(
-      'Administrador Geral',
-      'admin@voyagecore.local',
-      hashPassword('Admin@123'),
-      Roles.ADMIN,
-      100,
-      0,
-      nowIso(),
-    );
   }
 }

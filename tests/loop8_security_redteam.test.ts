@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { recordAudit } from '../src/audit.ts';
 import { csvSafeCell } from '../src/csv.ts';
 import { createHttpServer } from '../src/http.ts';
@@ -11,7 +11,7 @@ import { crc16, makePix } from '../src/pix.ts';
 import { signAuthToken } from '../src/security.ts';
 import { addDaysIso, todayIso } from '../src/validators.ts';
 
-const app = createApp();
+const app = createTestApp();
 const server = createHttpServer(app);
 const today = todayIso();
 const departure = addDaysIso(today, 40);
@@ -47,7 +47,7 @@ before(async () => {
   await once(server, 'listening');
   base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   const login = await data<{ token: string; user: { id: number } }>('POST', '/api/auth/login', {
-    email: 'admin@voyagecore.local', password: 'Admin@123',
+    email: 'admin@voyagecore.local', password: TEST_DEMO_PASSWORD,
   });
   admin = login.token;
   adminId = login.user.id;

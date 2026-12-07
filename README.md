@@ -46,6 +46,7 @@ node --env-file=.env src/server.ts
 | `VOYAGE_ENC_KEY` | Protege documentos e dados de fidelidade. O servidor gera uma chave independente ao criar o arquivo local de chaves. Com JWT configurado e sem chave de criptografia, a chave deriva do JWT. |
 | `ALLOWED_ORIGINS` | Origens CORS separadas por vírgula. Vazia, não habilita acesso entre origens. |
 | `VOYAGE_ALLOW_DEMO_SEED` | Padrão `false`. Use `true` apenas em uma instância de desenvolvimento com base separada. O executável desativa essa opção. |
+| `VOYAGE_DEMO_PASSWORD` | Senha exclusiva para as contas de exemplo, exigida na primeira carga de uma base vazia. Use pelo menos dez caracteres, uma maiúscula, uma minúscula e um número. |
 | `VOYAGE_BOOTSTRAP_ADMIN_EMAIL`, `VOYAGE_BOOTSTRAP_ADMIN_PASSWORD`, `VOYAGE_BOOTSTRAP_ADMIN_NAME` | Configuração opcional do administrador de uma base vazia. |
 | `MAX_BACKUPS` | Quantidade de snapshots mantidos após cada backup. Padrão `10`. |
 
@@ -95,7 +96,9 @@ O GitHub Actions executa essas etapas em Linux e Windows em cada pull request e 
 
 Use `npm run cli` para ensaiar o fluxo de viagem em memória e `npm run db:verify` para conferir a integridade do SQLite.
 
-Use `npm run seed:demo` somente no desenvolvimento. O comando preenche `data/voyage-demo.db` com dados de exemplo. Para abrir essa base isolada, configure `DB_PATH=./data/voyage-demo.db` e execute `npm start`. Nesse banco de teste, o administrador de exemplo é `admin@voyagecore.local` com a senha `Admin@123`.
+Para preparar uma base de desenvolvimento, defina `VOYAGE_DEMO_PASSWORD` no ambiente e execute `npm run seed:demo`. Se a senha estiver no `.env`, use `node --env-file=.env src/demo_seed_cli.ts`. O comando preenche `data/voyage-demo.db` quando a base está vazia. O administrador é `admin@voyagecore.local`, e as cinco contas de exemplo usam a senha informada na primeira carga.
+
+Para abrir a base de exemplo, configure `DB_PATH=./data/voyage-demo.db` e execute `npm start`. A senha da carga pode ser removida do ambiente depois. Se uma base antiga ainda usa as senhas de exemplo distribuídas anteriormente, troque essas senhas ou desative as contas antes de disponibilizar a base pela rede.
 
 Edite a interface em `web/src/` e recompile após cada alteração. Os estilos ficam em `public/styles/`. Reinicie o servidor após alterações no backend. A especificação OpenAPI 3.1 inclui todos os métodos e caminhos registrados na API. [OpenAPI local](http://localhost:3333/api/openapi.json)
 

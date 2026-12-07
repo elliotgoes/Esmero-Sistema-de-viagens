@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { seedIfEmpty } from '../src/seed.ts';
 
@@ -52,7 +53,7 @@ async function invokeRaw(
 
 describe('Web SPA Static Server, Path Traversal Security & Seed Idempotente (F0–F7)', () => {
   it('serve index.html, assets compilados em /dist e /styles com MIME correto e bloqueia path traversal', async () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     const publicDir = path.resolve(process.cwd(), 'public');
     const handler = createHttpHandler(app, publicDir);
 
@@ -89,21 +90,21 @@ describe('Web SPA Static Server, Path Traversal Security & Seed Idempotente (F0�
   });
 
   it('executa seed idempotente e autentica usuários das 5 roles via POST /api/auth/login', async () => {
-    const app = createApp(':memory:');
+    const app = createApp();
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
-      const firstRun = seedIfEmpty(app);
-      const secondRun = seedIfEmpty(app);
+      const firstRun = seedIfEmpty(app, TEST_DEMO_PASSWORD);
+      const secondRun = seedIfEmpty(app, TEST_DEMO_PASSWORD);
       assert.equal(firstRun, true);
       assert.equal(secondRun, false);
 
       const accounts = [
-        { email: 'admin@voyagecore.local', pass: 'Admin@123', role: 'admin' },
-        { email: 'gerente@voyagecore.local', pass: 'Voyage@123', role: 'gerente' },
-        { email: 'consultor@voyagecore.local', pass: 'Voyage@123', role: 'consultor' },
-        { email: 'financeiro@voyagecore.local', pass: 'Voyage@123', role: 'financeiro' },
-        { email: 'operacional@voyagecore.local', pass: 'Voyage@123', role: 'operacional' },
+        { email: 'admin@voyagecore.local', pass: TEST_DEMO_PASSWORD, role: 'admin' },
+        { email: 'gerente@voyagecore.local', pass: TEST_DEMO_PASSWORD, role: 'gerente' },
+        { email: 'consultor@voyagecore.local', pass: TEST_DEMO_PASSWORD, role: 'consultor' },
+        { email: 'financeiro@voyagecore.local', pass: TEST_DEMO_PASSWORD, role: 'financeiro' },
+        { email: 'operacional@voyagecore.local', pass: TEST_DEMO_PASSWORD, role: 'operacional' },
       ];
 
       for (const acc of accounts) {

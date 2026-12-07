@@ -3,13 +3,13 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { initializeSchema } from '../src/database.ts';
 import { createHttpServer } from '../src/http.ts';
 import { crc16 } from '../src/pix.ts';
 import { addDaysIso, todayIso } from '../src/validators.ts';
 
-const app = createApp();
+const app = createTestApp();
 const http = createHttpServer(app);
 let base: string;
 let admin: string;
@@ -43,7 +43,7 @@ before(async () => {
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   base = 'http://127.0.0.1:' + (http.address() as AddressInfo).port;
-  const session = app.auth.login('admin@voyagecore.local', 'Admin@123');
+  const session = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
   admin = session.token;
   for (const role of ['consultor', 'operacional'] as const) {
     const email = role + '@example.test';
@@ -199,7 +199,7 @@ test('publicação, fila por pacote e conversão sem CPF mantêm os dados consis
 });
 
 test('migração da lista de espera legada é idempotente', () => {
-  const migrated = createApp();
+  const migrated = createTestApp();
   try {
     migrated.db.exec(`DROP TABLE package_waitlist;
       CREATE TABLE package_waitlist (
@@ -207,7 +207,7 @@ test('migração da lista de espera legada é idempotente', () => {
         customer_id INTEGER NOT NULL REFERENCES customers(id), seats_requested INTEGER NOT NULL,
         status TEXT NOT NULL DEFAULT 'aguardando', notes TEXT, created_at TEXT NOT NULL
       );`);
-    const ctx = { user: migrated.auth.login('admin@voyagecore.local', 'Admin@123').user };
+    const ctx = { user: migrated.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD).user };
     const customer = migrated.crm.createCustomer(ctx, {
       type: 'PF', document: '12345678909', name: 'Titular legado', email: 'legado@example.test', phone: '71987654321',
     });

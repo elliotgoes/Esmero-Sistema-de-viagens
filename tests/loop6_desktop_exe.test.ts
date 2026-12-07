@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { generateIcon } from '../desktop/generate_icon.ts';
 import { loadServerSecrets } from '../src/desktop_secrets.ts';
+import { TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const release = path.join(root, 'release', 'VoyageCore-win-x64');
@@ -168,7 +169,7 @@ test('desktop ignora flags antigas de demonstração e autentica o administrador
     const rejected = await fetch(url + '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@voyagecore.local', password: 'Admin@123' }),
+      body: JSON.stringify({ email: 'admin@voyagecore.local', password: TEST_DEMO_PASSWORD }),
       signal: AbortSignal.timeout(1500),
     });
     assert.equal(rejected.status, 401);

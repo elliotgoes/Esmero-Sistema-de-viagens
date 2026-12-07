@@ -3,7 +3,7 @@ import { assertProductionSecurityConfig } from './security.ts';
 
 export function openServerApp(dbPath: string): VoyageApp {
   assertProductionSecurityConfig();
-  const app = createApp(dbPath, { demoAdmin: false });
+  const app = createApp(dbPath);
   try {
     const email = process.env.VOYAGE_BOOTSTRAP_ADMIN_EMAIL;
     const password = process.env.VOYAGE_BOOTSTRAP_ADMIN_PASSWORD;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { AuthError, ForbiddenError, ValidationError } from '../src/errors.ts';
 import {
   hashPassword,
@@ -74,15 +74,15 @@ describe('Validadores, Segurança, RBAC e Auditoria (F1–F3)', () => {
   });
 
   it('aplica RBAC estrito na gestão de usuários e registra trilha de auditoria imutável', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const consultant = app.auth.createUser(
         { user: admin.user },
         {
           name: 'Consultor A',
           email: 'cons@voyagecore.local',
-          password: 'Password@123',
+          password: TEST_DEMO_PASSWORD,
           role: Roles.CONSULTOR,
         },
       );
@@ -95,7 +95,7 @@ describe('Validadores, Segurança, RBAC e Auditoria (F1–F3)', () => {
             {
               name: 'Invasor',
               email: 'x@voyagecore.local',
-              password: 'Password@123',
+              password: TEST_DEMO_PASSWORD,
               role: Roles.ADMIN,
             },
           ),
@@ -109,7 +109,7 @@ describe('Validadores, Segurança, RBAC e Auditoria (F1–F3)', () => {
       assert.equal(promoted.max_discount_pct, 30);
 
       app.auth.updateUserRole({ user: admin.user }, consultant.id, { active: false });
-      assert.throws(() => app.auth.login('cons@voyagecore.local', 'Password@123'), AuthError);
+      assert.throws(() => app.auth.login('cons@voyagecore.local', TEST_DEMO_PASSWORD), AuthError);
 
       const logs = app.auth.queryAuditLogs({ user: admin.user }, { entityType: 'user' });
       assert.ok(logs.length >= 3);

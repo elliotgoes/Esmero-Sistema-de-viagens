@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import zlib from 'node:zlib';
 import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { signWebhookPayload } from '../src/modules/webhooks.service.ts';
 import { seedIfEmpty } from '../src/seed.ts';
@@ -71,14 +72,14 @@ async function invokeRawHttp(
 
 describe('Loop 4 White-Label, Quote Clone, CRM Follow-ups, Webhooks, Gzip & OpenAPI', () => {
   it('configura White-Label com validacao de CNPJ/hex e reflete em proposta publica, voucher publico e recibo', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const admLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const admToken = (admLogin.json.data as { token: string }).token;
 
@@ -180,8 +181,8 @@ describe('Loop 4 White-Label, Quote Clone, CRM Follow-ups, Webhooks, Gzip & Open
   });
 
   it('duplica cotacao com itens/roteiro, registra CRM follow-up na agenda e dispara webhooks HMAC', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     const capturedRequests: Array<{ url: string; eventType: string; signature: string; payloadJson: string }> = [];
@@ -193,7 +194,7 @@ describe('Loop 4 White-Label, Quote Clone, CRM Follow-ups, Webhooks, Gzip & Open
     try {
       const mgrLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'gerente@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const mgrToken = (mgrLogin.json.data as { token: string }).token;
 
@@ -323,7 +324,7 @@ describe('Loop 4 White-Label, Quote Clone, CRM Follow-ups, Webhooks, Gzip & Open
   });
 
   it('envia headers CSP e Cache-Control, comprime gzip > 1KB e expoe /api/openapi.json', async () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { seedIfEmpty } from '../src/seed.ts';
 import { RoomTypes, ServiceTypes, TravelerCategories } from '../src/types.ts';
@@ -69,7 +70,7 @@ async function invokeRawHttp(
 
 describe('Loop 2 Hardening: HTTP Limits, Corporate Hotel Cap, Workflows & Enriched Endpoints', () => {
   it('aplica headers de seguranca, favicon 204 e bloqueia JSON > 1MB com 413', async () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
@@ -98,13 +99,13 @@ describe('Loop 2 Hardening: HTTP Limits, Corporate Hotel Cap, Workflows & Enrich
   });
 
   it('valida max_daily_hotel_cents, reset de aprovacao ao editar item e auto-promocao de PNR nao dispara se todos cancelados', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
 
     try {
-      const mgr = app.auth.login('gerente@voyagecore.local', 'Voyage@123');
-      const cons = app.auth.login('consultor@voyagecore.local', 'Voyage@123');
-      const op = app.auth.login('operacional@voyagecore.local', 'Voyage@123');
+      const mgr = app.auth.login('gerente@voyagecore.local', TEST_DEMO_PASSWORD);
+      const cons = app.auth.login('consultor@voyagecore.local', TEST_DEMO_PASSWORD);
+      const op = app.auth.login('operacional@voyagecore.local', TEST_DEMO_PASSWORD);
 
       const pjList = app.crm.searchCustomers({ type: 'PJ' });
       const pj = pjList.items[0] as { id: number };
@@ -219,20 +220,20 @@ describe('Loop 2 Hardening: HTTP Limits, Corporate Hotel Cap, Workflows & Enrich
   });
 
   it('suporta PUT/PATCH CRM travelers/docs, PATCH/DELETE rooming e endpoints financeiros enriquecidos', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const consLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'consultor@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const consToken = (consLogin.json.data as { token: string }).token;
 
       const finLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'financeiro@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const finToken = (finLogin.json.data as { token: string }).token;
 

@@ -1,6 +1,5 @@
 import type { VoyageApp } from './app.ts';
-import { ensureDefaultAdmin } from './database.ts';
-import { verifyPassword } from './security.ts';
+import { runInImmediateTransaction } from './database.ts';
 import { openServerApp } from './startup.ts';
 import {
   BookingItemStatuses,
@@ -13,8 +12,9 @@ import {
   ServiceTypes,
   TravelerCategories,
   VipTiers,
+  type RequestContext,
 } from './types.ts';
-import { addDaysIso, todayIso } from './validators.ts';
+import { addDaysIso, assertNonEmpty, todayIso } from './validators.ts';
 
 export function initializeServerApp(dbPath: string): { app: VoyageApp; seeded: boolean } {
   const app = openServerApp(dbPath);
@@ -24,33 +24,35 @@ export function initializeServerApp(dbPath: string): { app: VoyageApp; seeded: b
         process.env.VOYAGE_BOOTSTRAP_ADMIN_NAME) {
       return { app, seeded: false };
     }
-    ensureDefaultAdmin(app.db);
-    return { app, seeded: seedIfEmpty(app) };
+    return { app, seeded: seedIfEmpty(app, process.env.VOYAGE_DEMO_PASSWORD) };
   } catch (error) {
     app.close();
     throw error;
   }
 }
 
-export function seedIfEmpty(app: VoyageApp): boolean {
-  const userCount = app.db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number };
-  const custCount = app.db.prepare('SELECT COUNT(*) AS cnt FROM customers').get() as {
-    cnt: number;
-  };
-  if (userCount.cnt > 1 || custCount.cnt > 0) {
-    return false;
-  }
+export function seedIfEmpty(app: VoyageApp, suppliedPassword: string | undefined): boolean {
+  return runInImmediateTransaction(app.db, () => {
+    if (!app.auth.getAuthConfig().needs_setup || app.db.prepare('SELECT 1 FROM customers LIMIT 1').get()) {
+      return false;
+    }
 
-  const admin = app.db.prepare(
-    "SELECT password_hash FROM users WHERE email = 'admin@voyagecore.local' AND role = 'admin' AND active = 1",
-  ).get();
-  if (!admin || !verifyPassword('Admin@123', String(admin.password_hash))) return false;
-  const adminCtx = { user: app.auth.login('admin@voyagecore.local', 'Admin@123').user };
+    const password = assertNonEmpty(suppliedPassword, 'VOYAGE_DEMO_PASSWORD');
+    const { user } = app.auth.setupFirstAdmin({
+      name: 'Administrador Geral',
+      email: 'admin@voyagecore.local',
+      password,
+    });
+    seedDemoRecords(app, { user }, password);
+    return true;
+  });
+}
 
+function seedDemoRecords(app: VoyageApp, adminCtx: RequestContext, password: string): void {
   const gerente = app.auth.createUser(adminCtx, {
     name: 'Marina Costa (Gerente)',
     email: 'gerente@voyagecore.local',
-    password: 'Voyage@123',
+    password,
     role: Roles.GERENTE,
     max_discount_pct: 30,
     commission_rate_pct: 5,
@@ -58,7 +60,7 @@ export function seedIfEmpty(app: VoyageApp): boolean {
   const consultor = app.auth.createUser(adminCtx, {
     name: 'Lucas Ribeiro (Consultor)',
     email: 'consultor@voyagecore.local',
-    password: 'Voyage@123',
+    password,
     role: Roles.CONSULTOR,
     max_discount_pct: 5,
     commission_rate_pct: 15,
@@ -66,7 +68,7 @@ export function seedIfEmpty(app: VoyageApp): boolean {
   const financeiro = app.auth.createUser(adminCtx, {
     name: 'Carla Mendes (Financeiro)',
     email: 'financeiro@voyagecore.local',
-    password: 'Voyage@123',
+    password,
     role: Roles.FINANCEIRO,
     max_discount_pct: 10,
     commission_rate_pct: 0,
@@ -74,7 +76,7 @@ export function seedIfEmpty(app: VoyageApp): boolean {
   const operacional = app.auth.createUser(adminCtx, {
     name: 'Rafael Dias (Operacional)',
     email: 'operacional@voyagecore.local',
-    password: 'Voyage@123',
+    password,
     role: Roles.OPERACIONAL,
     max_discount_pct: 0,
     commission_rate_pct: 0,
@@ -328,5 +330,4 @@ export function seedIfEmpty(app: VoyageApp): boolean {
   app.quotes.submitQuote(consCtx, Number(q2.id));
 
   app.operations.scanOperationalAlerts(opCtx, today);
-  return true;
 }

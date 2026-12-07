@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import {
   BookingItemStatuses,
@@ -68,9 +68,9 @@ async function invokeHttp(
 
 describe('Operações, Alertas, Ocorrências, NPS, Lista de Espera e API REST E2E (F30–F36)', () => {
   it('gera alertas automatizados, registra ocorrências, calcula NPS e promove waitlist de pacote', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const ctx = { user: admin.user };
 
       const c1 = app.crm.createCustomer(ctx, {
@@ -197,7 +197,7 @@ describe('Operações, Alertas, Ocorrências, NPS, Lista de Espera e API REST E2
   });
 
   it('executa fluxo completo pela API REST HTTP + Exportação CSV + KPIs', async () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     const handler = createHttpHandler(app);
 
     try {
@@ -209,7 +209,7 @@ describe('Operações, Alertas, Ocorrências, NPS, Lista de Espera e API REST E2
 
       const login = await invokeHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       assert.equal(login.status, 200);
       const token = String((login.json.data as Record<string, unknown>).token);

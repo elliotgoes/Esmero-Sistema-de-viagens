@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import zlib from 'node:zlib';
 import { createApp } from '../src/app.ts';
+import { TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { seedIfEmpty } from '../src/seed.ts';
 import { ServiceTypes } from '../src/types.ts';
@@ -69,20 +70,20 @@ async function invokeRawHttp(
 
 describe('Reverse Engineering Loop R0-R6 (Criptografia, Pricing, Reembolsos, Fidelidade, Seguro, Track & iCal)', () => {
   it('criptografa documentos e fidelidade com AES-256-GCM, mascara por padrao e aplica RBAC no unmask', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const admLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const admToken = (admLogin.json.data as { token: string }).token;
 
       const finLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'financeiro@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const finToken = (finLogin.json.data as { token: string }).token;
 
@@ -202,14 +203,14 @@ describe('Reverse Engineering Loop R0-R6 (Criptografia, Pricing, Reembolsos, Fid
   });
 
   it('suporta overbooking_buffer, discount_tiers, promo_codes e gift_vouchers em parcelas', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const admLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const admToken = (admLogin.json.data as { token: string }).token;
 
@@ -365,14 +366,14 @@ describe('Reverse Engineering Loop R0-R6 (Criptografia, Pricing, Reembolsos, Fid
   });
 
   it('executa fluxo de reembolsos + analytics, seguros, notas, rastreio publico rate-limited e .ics RFC 5545', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const admLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const admToken = (admLogin.json.data as { token: string }).token;
 

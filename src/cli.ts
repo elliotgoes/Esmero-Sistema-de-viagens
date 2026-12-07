@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createApp } from './app.ts';
 import {
   BookingItemStatuses,
@@ -12,21 +13,26 @@ import {
 } from './types.ts';
 
 function runDemo(): void {
-  const app = createApp(':memory:', { demoAdmin: true });
+  const app = createApp();
   try {
-    const adminSession = app.auth.login('admin@voyagecore.local', 'Admin@123');
-    const adminCtx = { user: adminSession.user };
+    const password = 'Demo1-' + randomBytes(24).toString('base64url');
+    const { user } = app.auth.setupFirstAdmin({
+      name: 'Administrador Geral',
+      email: 'admin@voyagecore.local',
+      password,
+    });
+    const adminCtx = { user };
 
     const manager = app.auth.createUser(adminCtx, {
       name: 'Marina Gerente',
       email: 'marina@voyagecore.local',
-      password: 'Password@123',
+      password,
       role: Roles.GERENTE,
     });
     const consultant = app.auth.createUser(adminCtx, {
       name: 'Lucas Consultor',
       email: 'lucas@voyagecore.local',
-      password: 'Password@123',
+      password,
       role: Roles.CONSULTOR,
       commission_rate_pct: 15,
     });

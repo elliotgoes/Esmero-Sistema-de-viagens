@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { createDatabase, ensureDefaultAdmin } from './database.ts';
+import { createDatabase } from './database.ts';
 import { AuthService } from './modules/auth.service.ts';
 import { BankingService } from './modules/banking.service.ts';
 import { BookingsService } from './modules/bookings.service.ts';
@@ -29,13 +29,9 @@ export interface VoyageApp {
 
 export function createApp(
   dbPath = ':memory:',
-  {
-    demoAdmin = dbPath === ':memory:' && process.env.NODE_ENV !== 'production',
-    backupDirectory,
-  }: { demoAdmin?: boolean; backupDirectory?: string } = {},
+  { backupDirectory }: { backupDirectory?: string } = {},
 ): VoyageApp {
   const db = createDatabase(dbPath);
-  if (demoAdmin) ensureDefaultAdmin(db);
   const webhooks = new WebhooksService(db);
   const finance = new FinanceService(db, webhooks);
   const crm = new CrmService(db);

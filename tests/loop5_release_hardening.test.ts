@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { test, type TestContext } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { initializeServerApp } from '../src/seed.ts';
 
@@ -84,6 +84,7 @@ test('variáveis de bootstrap têm prioridade sobre o seed explícito em produç
     NODE_ENV: 'production',
     VOYAGE_JWT_SECRET: 'test-release-key-with-at-least-24-characters',
     VOYAGE_ALLOW_DEMO_SEED: 'true',
+    VOYAGE_DEMO_PASSWORD: undefined,
     VOYAGE_BOOTSTRAP_ADMIN_EMAIL: 'deploy@example.test',
     VOYAGE_BOOTSTRAP_ADMIN_PASSWORD: 'SenhaDeDeploy2027',
     VOYAGE_BOOTSTRAP_ADMIN_NAME: 'Administrador de deploy',
@@ -96,17 +97,66 @@ test('variáveis de bootstrap têm prioridade sobre o seed explícito em produç
   delete process.env.VOYAGE_BOOTSTRAP_ADMIN_EMAIL;
   delete process.env.VOYAGE_BOOTSTRAP_ADMIN_PASSWORD;
   delete process.env.VOYAGE_BOOTSTRAP_ADMIN_NAME;
+  process.env.VOYAGE_DEMO_PASSWORD = TEST_DEMO_PASSWORD;
   const demo = initializeServerApp(':memory:');
   t.after(demo.app.close);
   assert.equal(demo.seeded, true);
   assert.equal(demo.app.auth.getAuthConfig().demo_mode, true);
 });
 
+test('demo exige senha na primeira carga, reverte falhas e preserva a base ao reabrir', (t) => {
+  withEnv(t, {
+    NODE_ENV: 'production',
+    VOYAGE_JWT_SECRET: 'test-release-key-with-at-least-24-characters',
+    VOYAGE_ALLOW_DEMO_SEED: 'true',
+    VOYAGE_DEMO_PASSWORD: undefined,
+    VOYAGE_DESKTOP_MODE: undefined,
+    VOYAGE_BOOTSTRAP_ADMIN_EMAIL: undefined,
+    VOYAGE_BOOTSTRAP_ADMIN_PASSWORD: undefined,
+    VOYAGE_BOOTSTRAP_ADMIN_NAME: undefined,
+  });
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-demo-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const dbPath = path.join(folder, 'demo.db');
+
+  assert.throws(() => initializeServerApp(dbPath), /VOYAGE_DEMO_PASSWORD/);
+  process.env.VOYAGE_DEMO_PASSWORD = TEST_DEMO_PASSWORD;
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`CREATE TRIGGER test_fail_customer BEFORE INSERT ON customers
+      BEGIN SELECT RAISE(ABORT, 'Falha simulada durante o seed'); END`);
+    assert.throws(() => initializeServerApp(dbPath), /Falha simulada durante o seed/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS total FROM users').get()?.total, 0);
+    db.exec('DROP TRIGGER test_fail_customer');
+  } finally {
+    db.close();
+  }
+
+  const demo = initializeServerApp(dbPath);
+  try {
+    assert.equal(demo.seeded, true);
+    assert.equal(demo.app.db.prepare('SELECT COUNT(*) AS total FROM users').get()?.total, 5);
+    assert.equal(demo.app.auth.login('financeiro@voyagecore.local', TEST_DEMO_PASSWORD).user.role, 'financeiro');
+  } finally {
+    demo.app.close();
+  }
+
+  delete process.env.VOYAGE_DEMO_PASSWORD;
+  const reopened = initializeServerApp(dbPath);
+  try {
+    assert.equal(reopened.seeded, false);
+    assert.equal(reopened.app.db.prepare('SELECT COUNT(*) AS total FROM users').get()?.total, 5);
+    assert.equal(reopened.app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD).user.role, 'admin');
+  } finally {
+    reopened.app.close();
+  }
+});
+
 test('API bloqueia operações com senha temporária até a troca de senha', async (t) => {
-  const app = createApp(':memory:', { demoAdmin: true });
+  const app = createTestApp();
   t.after(app.close);
   const handler = createHttpHandler(app);
-  const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+  const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
   const input = {
     name: 'Nova consultora', email: 'equipe@example.test', role: 'consultor',
     password: 'Temporaria2027', must_change_password: true,
@@ -131,7 +181,7 @@ test('API bloqueia operações com senha temporária até a troca de senha', asy
 });
 
 test('OpenAPI documenta com paridade todos os métodos e caminhos do roteador', async (t) => {
-  const app = createApp();
+  const app = createTestApp();
   t.after(app.close);
   const { status, json } = await request(createHttpHandler(app), 'GET', '/api/openapi.json');
   assert.equal(status, 200);
@@ -157,8 +207,7 @@ test('OpenAPI documenta com paridade todos os métodos e caminhos do roteador', 
 test('admin verifica integridade, reabre snapshot e mantém somente os backups mais recentes', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-release-test-'));
   withEnv(t, { MAX_BACKUPS: '2' });
-  const app = createApp(path.join(tmp, 'voyage.db'), {
-    demoAdmin: true,
+  const app = createTestApp(path.join(tmp, 'voyage.db'), {
     backupDirectory: path.join(tmp, 'backups'),
   });
   t.after(() => {
@@ -166,7 +215,7 @@ test('admin verifica integridade, reabre snapshot e mantém somente os backups m
     fs.rmSync(tmp, { recursive: true, force: true });
   });
   const handler = createHttpHandler(app);
-  const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+  const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
   const user = app.auth.createUser({ user: admin.user }, {
     name: 'Financeiro', email: 'finance@example.test', role: 'financeiro', password: 'Finance2027',
   });

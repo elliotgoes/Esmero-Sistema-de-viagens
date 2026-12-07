@@ -5,13 +5,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpServer } from '../src/http.ts';
 import { crc16 } from '../src/pix.ts';
 import { addDaysIso, todayIso } from '../src/validators.ts';
 import { signWebhookPayload } from '../src/modules/webhooks.service.ts';
 
-const app = createApp();
+const app = createTestApp();
 const http = createHttpServer(app, path.resolve('public'));
 let base = '';
 let token = '';
@@ -41,7 +41,7 @@ before(async () => {
   await once(http, 'listening');
   base = 'http://127.0.0.1:' + (http.address() as AddressInfo).port;
   token = (await ok<{ token: string }>('POST', '/api/auth/login', {
-    email: 'admin@voyagecore.local', password: 'Admin@123',
+    email: 'admin@voyagecore.local', password: TEST_DEMO_PASSWORD,
   }, false)).token;
 });
 

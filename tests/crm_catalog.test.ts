@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { ConflictError, ValidationError } from '../src/errors.ts';
 import {
   CustomerTypes,
@@ -13,9 +13,9 @@ import {
 
 describe('CRM 360º, Passageiros, Fornecedores, Câmbio e Pacotes (F4–F12)', () => {
   it('gerencia clientes PF/PJ, busca paginada, viajantes, documentos e visão 360', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const ctx = { user: admin.user };
 
       const pf = app.crm.createCustomer(ctx, {
@@ -89,15 +89,15 @@ describe('CRM 360º, Passageiros, Fornecedores, Câmbio e Pacotes (F4–F12)', (
   });
 
   it('converte câmbio com spread e IOF e controla vagas de pacotes em grupo', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const ctx = { user: admin.user };
 
       const mgr = app.auth.createUser(ctx, {
         name: 'Gerente Operações',
         email: 'op@voyagecore.local',
-        password: 'Password@123',
+        password: TEST_DEMO_PASSWORD,
         role: Roles.GERENTE,
       });
       const mgrCtx = { user: mgr };

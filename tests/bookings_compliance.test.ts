@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { ConflictError, PolicyViolationError, ValidationError } from '../src/errors.ts';
 import {
   BookingItemStatuses,
@@ -14,9 +14,9 @@ import {
 
 describe('Reservas, PNR, Rooming List, Conformidade Pré-Embarque e Voucher (F19–F23)', () => {
   it('valida máquina de estados, lotação de quartos, PNR, passaporte 6 meses e emissão de voucher', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const ctx = { user: admin.user };
 
       const customer = app.crm.createCustomer(ctx, {

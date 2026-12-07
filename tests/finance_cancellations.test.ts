@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createApp } from '../src/app.ts';
+import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { ConflictError, ValidationError } from '../src/errors.ts';
 import {
   CommissionStatuses,
@@ -12,22 +12,22 @@ import {
 
 describe('Financeiro Duplo, Comissões, Inadimplência, Cancelamento e Crédito Futuro (F24–F29)', () => {
   it('controla parcelamento, pagamento parcial, liberação de comissão, cancelamento com crédito e uso em nova viagem', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const adminCtx = { user: admin.user };
 
       const consultant = app.auth.createUser(adminCtx, {
         name: 'Vendedor Top',
         email: 'vendedor@voyagecore.local',
-        password: 'Password@123',
+        password: TEST_DEMO_PASSWORD,
         role: Roles.CONSULTOR,
         commission_rate_pct: 20,
       });
       const fin = app.auth.createUser(adminCtx, {
         name: 'Financeiro',
         email: 'fin@voyagecore.local',
-        password: 'Password@123',
+        password: TEST_DEMO_PASSWORD,
         role: Roles.FINANCEIRO,
       });
 
@@ -178,9 +178,9 @@ describe('Financeiro Duplo, Comissões, Inadimplência, Cancelamento e Crédito 
   });
 
   it('detecta inadimplência e sinaliza risco diante de deadline do fornecedor', () => {
-    const app = createApp(':memory:');
+    const app = createTestApp(':memory:');
     try {
-      const admin = app.auth.login('admin@voyagecore.local', 'Admin@123');
+      const admin = app.auth.login('admin@voyagecore.local', TEST_DEMO_PASSWORD);
       const ctx = { user: admin.user };
       const customer = app.crm.createCustomer(ctx, {
         type: CustomerTypes.PF,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
+import { TEST_DEMO_PASSWORD } from './helpers/demo.ts';
 import { createHttpHandler } from '../src/http.ts';
 import { assertProductionSecurityConfig } from '../src/security.ts';
 import { seedIfEmpty } from '../src/seed.ts';
@@ -81,8 +82,8 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
       else process.env.VOYAGE_JWT_SECRET = prevJwtSecret;
     }
 
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
@@ -104,7 +105,7 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
       }
       const blocked = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'consultor@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       assert.equal(blocked.status, 429);
       assert.ok(Number(blocked.headers['Retry-After']) >= 1);
@@ -113,7 +114,7 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
       // 2) Login + Logout revoga token imediatamente (401 no /api/auth/me)
       const adminLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       assert.equal(adminLogin.status, 200);
       const adminToken = (adminLogin.json.data as { token: string }).token;
@@ -130,19 +131,19 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
       // 3) Alterar propria senha e logar com nova senha
       const opLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'operacional@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const opToken = (opLogin.json.data as { token: string }).token;
 
       const passRes = await invokeRawHttp(handler, 'PATCH', '/api/auth/password', opToken, {
-        current_password: 'Voyage@123',
+        current_password: TEST_DEMO_PASSWORD,
         new_password: 'NovaSenha@2026',
       });
       assert.equal(passRes.status, 200);
 
       const oldLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'operacional@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       assert.equal(oldLogin.status, 401);
 
@@ -159,14 +160,14 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
   });
 
   it('portal publico de proposta e voucher opera sem auth, bloqueia vazamento de custos e respeita revogacao', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const consLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'consultor@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const consToken = (consLogin.json.data as { token: string }).token;
 
@@ -280,20 +281,20 @@ describe('Loop 3 Production Hardening, Public Portal, Global Search & Calendar',
   });
 
   it('busca global, agenda operacional, recibo de recebivel e admin db health/backup', async () => {
-    const app = createApp(':memory:');
-    seedIfEmpty(app);
+    const app = createApp();
+    seedIfEmpty(app, TEST_DEMO_PASSWORD);
     const handler = createHttpHandler(app, path.resolve(process.cwd(), 'public'));
 
     try {
       const adminLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'admin@voyagecore.local',
-        password: 'Admin@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const adminToken = (adminLogin.json.data as { token: string }).token;
 
       const finLogin = await invokeRawHttp(handler, 'POST', '/api/auth/login', undefined, {
         email: 'financeiro@voyagecore.local',
-        password: 'Voyage@123',
+        password: TEST_DEMO_PASSWORD,
       });
       const finToken = (finLogin.json.data as { token: string }).token;
 
