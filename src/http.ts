@@ -3,7 +3,6 @@ import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { VoyageApp } from './app.ts';
-import { csvSafeCell } from './csv.ts';
 import {
   AuthError,
   DomainError,
@@ -19,12 +18,16 @@ import {
   sendJson,
   tryServeStatic,
 } from './http_transport.ts';
+import { registerBookingRoutes } from './http_routes/bookings.ts';
 import { registerCatalogRoutes } from './http_routes/catalog.ts';
 import { registerCrmRoutes } from './http_routes/crm.ts';
+import { registerFinanceRoutes } from './http_routes/finance.ts';
+import { registerOperationsRoutes } from './http_routes/operations.ts';
 import { registerQuoteRoutes } from './http_routes/quotes.ts';
 import {
+  createWindowRateLimiter,
+  FINANCIAL_ROLES,
   parseIntParam,
-  publicPackageTerms,
   requireCtx,
   type AddRoute,
   type RouteDef,
@@ -32,62 +35,7 @@ import {
 } from './http_routes/shared.ts';
 import { buildOpenApiSpec, routeSuccessStatus } from './openapi.ts';
 import { assertRole, verifyAuthToken, type TokenPayload } from './security.ts';
-import { resolveShareLink } from './share_links.ts';
-import type {
-  BookingItemStatus,
-  BookingStatus,
-  IncidentStatus,
-  PaymentMethod,
-  RequestContext,
-  RoomType,
-} from './types.ts';
-import { Roles } from './types.ts';
-
-const FINANCIAL_ROLES = [Roles.ADMIN, Roles.GERENTE, Roles.FINANCEIRO] as const;
-const MANAGEMENT_ROLES = [Roles.ADMIN, Roles.GERENTE] as const;
-
-function createWindowRateLimiter(maxFailures: number, windowMs: number, messagePrefix: string) {
-  const buckets = new Map<string, { count: number; resetAt: number }>();
-  let nextCleanup = 0;
-  return {
-    assertAllowed(key: string): void {
-      const nowMs = Date.now();
-      const rec = buckets.get(key);
-      if (rec && rec.resetAt <= nowMs) {
-        buckets.delete(key);
-      } else if (rec && rec.count >= maxFailures) {
-        const retrySec = Math.max(1, Math.ceil((rec.resetAt - nowMs) / 1000));
-        throw new DomainError(
-          `${messagePrefix}. Tente novamente em ${retrySec}s`,
-          'RATE_LIMITED',
-          429,
-          { retry_after_seconds: retrySec },
-        );
-      }
-    },
-    recordFailure(key: string): void {
-      const nowMs = Date.now();
-      if (nowMs >= nextCleanup) {
-        for (const [bucket, value] of buckets) {
-          if (value.resetAt <= nowMs) buckets.delete(bucket);
-        }
-        nextCleanup = nowMs + windowMs;
-      }
-      const cur = buckets.get(key);
-      if (!cur || cur.resetAt <= nowMs) {
-        if (!cur && buckets.size >= 10_000) {
-          throw new DomainError(messagePrefix, 'RATE_LIMITED', 429, { retry_after_seconds: Math.ceil(windowMs / 1000) });
-        }
-        buckets.set(key, { count: 1, resetAt: nowMs + windowMs });
-      } else {
-        cur.count += 1;
-      }
-    },
-    clear(key: string): void {
-      buckets.delete(key);
-    },
-  };
-}
+import type { RequestContext } from './types.ts';
 
 function matchRoute(
   routes: RouteDef[],
@@ -124,7 +72,6 @@ export function createHttpHandler(
 ): http.RequestListener {
   const routes: RouteDef[] = [];
   const loginLimiter = createWindowRateLimiter(10, 15 * 60 * 1000, 'Muitas tentativas de login falhas');
-  const trackLimiter = createWindowRateLimiter(10, 15 * 60 * 1000, 'Muitas tentativas de rastreio falhas');
   const publicLimiter = createWindowRateLimiter(120, 60_000, 'Muitas solicitações ao portal público');
   const checkoutLimiter = createWindowRateLimiter(12, 60_000, 'Muitos pedidos enviados em pouco tempo');
 
@@ -242,367 +189,9 @@ export function createHttpHandler(
   registerCrmRoutes(app, add);
   registerCatalogRoutes(app, add);
   registerQuoteRoutes(app, add);
-  // F19-F23: Bookings, Travelers, Rooming, PNR, Readiness, Voucher
-  add('GET', '/api/bookings', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('customer_id');
-    return app.bookings.listBookings({
-      status: req.query.get('status') ?? undefined,
-      customer_id: cid ? parseIntParam(cid, 'customer_id') : undefined,
-      destination: req.query.get('destination') ?? undefined,
-    });
-  });
-  add('GET', '/api/bookings/:id', (req, p) => {
-    requireCtx(req);
-    return app.bookings.getBookingById(parseIntParam(p.id, 'id'));
-  });
-  add('PATCH', '/api/bookings/:id/status', (req, p) =>
-    app.bookings.updateBookingStatus(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      String(req.body.status ?? '') as BookingStatus,
-    ),
-  );
-  add('POST', '/api/bookings/:id/travelers', (req, p) =>
-    app.bookings.assignTraveler(requireCtx(req), parseIntParam(p.id, 'id'), {
-      traveler_id: Number(req.body.traveler_id),
-      room_label: typeof req.body.room_label === 'string' ? req.body.room_label : undefined,
-      room_type: typeof req.body.room_type === 'string' ? (req.body.room_type as RoomType) : undefined,
-      special_notes:
-        typeof req.body.special_notes === 'string' ? req.body.special_notes : undefined,
-    }),
-  );
-  add('PATCH', '/api/bookings/:id/travelers/:travelerId', (req, p) =>
-    app.bookings.updateTravelerRoom(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.travelerId, 'travelerId'),
-      req.body as { room_label?: string | null; room_type?: RoomType | null; special_notes?: string | null },
-    ),
-  );
-  add('DELETE', '/api/bookings/:id/travelers/:travelerId', (req, p) =>
-    app.bookings.removeTraveler(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.travelerId, 'travelerId'),
-    ),
-  );
-  add('GET', '/api/bookings/:id/rooms', (req, p) => {
-    requireCtx(req);
-    return app.bookings.getRoomingList(parseIntParam(p.id, 'id'));
-  });
-  add('PATCH', '/api/bookings/:id/items/:itemId/pnr', (req, p) =>
-    app.bookings.updateItemPnr(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.itemId, 'itemId'),
-      req.body as {
-        pnr_code?: string;
-        ticket_number?: string;
-        status?: BookingItemStatus;
-        supplier_deadline?: string;
-        notes?: string;
-      },
-    ),
-  );
-  add('GET', '/api/bookings/:id/readiness', (req, p) => {
-    requireCtx(req);
-    return app.bookings.checkPreDepartureReadiness(
-      parseIntParam(p.id, 'id'),
-      req.query.get('as_of_date') ?? undefined,
-    );
-  });
-  add('GET', '/api/bookings/:id/voucher', (req, p) =>
-    app.bookings.generateVoucher(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/bookings/:id/share-link', (req, p) =>
-    app.bookings.createShareLink(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      typeof req.body.expires_in_days === 'number' ? req.body.expires_in_days : undefined,
-      Boolean(req.body.force_new),
-    ),
-  );
-  add(
-    'GET',
-    '/api/public/vouchers/:token',
-    (_req, p) => {
-      const token = String(p.token ?? '');
-      const voucher = app.bookings.getPublicVoucherByToken(token);
-      const bookingId = resolveShareLink(app.db, token, 'booking').entity_id;
-      const booking = app.db.prepare('SELECT package_id FROM bookings WHERE id = ?').get(bookingId);
-      return { ...voucher, ...publicPackageTerms(app, booking?.package_id), pix: app.finance.getPublicBookingPix(bookingId) };
-    },
-    true,
-  );
-  add(
-    'GET',
-    '/api/public/vouchers/:token/calendar.ics',
-    (_req, p) => {
-      const cal = app.bookings.exportPublicVoucherIcal(String(p.token ?? ''));
-      return new RawHttpResponse(cal.ics, 'text/calendar; charset=utf-8', 200, {
-        'Content-Disposition': `attachment; filename="${cal.filename}"`,
-      });
-    },
-    true,
-  );
-  add('GET', '/api/bookings/:id/calendar.ics', (req, p) => {
-    const cal = app.bookings.exportBookingIcal(requireCtx(req), parseIntParam(p.id, 'id'));
-    return new RawHttpResponse(cal.ics, 'text/calendar; charset=utf-8', 200, {
-      'Content-Disposition': `attachment; filename="${cal.filename}"`,
-    });
-  });
-  add(
-    'POST',
-    '/api/public/track-booking',
-    (req) => {
-      trackLimiter.assertAllowed(req.ip);
-      try {
-        const res = app.bookings.trackBookingPublic(req.body as never);
-        trackLimiter.clear(req.ip);
-        return res;
-      } catch (err) {
-        if (err instanceof AuthError) trackLimiter.recordFailure(req.ip);
-        throw err;
-      }
-    },
-    true,
-  );
-  add('POST', '/api/bookings/:id/insurances', (req, p) =>
-    app.bookings.addBookingInsurance(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/bookings/:id/insurances', (req, p) => {
-    requireCtx(req);
-    return app.bookings.listBookingInsurances(parseIntParam(p.id, 'id'));
-  });
-  add('POST', '/api/bookings/:id/notes', (req, p) =>
-    app.bookings.addBookingNote(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/bookings/:id/notes', (req, p) => {
-    requireCtx(req);
-    return app.bookings.listBookingNotes(
-      parseIntParam(p.id, 'id'),
-      req.query.get('visibility') ?? undefined,
-    );
-  });
-
-  // F24-F29: Finance, Receivables, Payables, Overdue, Commissions, Cancellations, DRE
-  add('POST', '/api/bookings/:id/receivables', (req, p) =>
-    app.finance.createReceivablesPlan(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/receivables', (req) => {
-    requireCtx(req);
-    const bid = req.query.get('booking_id');
-    return app.finance.listReceivables({
-      booking_id: bid ? parseIntParam(bid, 'booking_id') : undefined,
-      status: req.query.get('status') ?? undefined,
-    });
-  });
-  add('GET', '/api/receivables/:id/receipt', (req, p) =>
-    app.finance.getReceivableReceipt(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('GET', '/api/receivables/:id/pix', (req, p) =>
-    app.finance.getReceivablePix(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/receivables/:id/pay', (req, p) =>
-    app.finance.payReceivable(requireCtx(req), parseIntParam(p.id, 'id'), {
-      amount_cents:
-        typeof req.body.amount_cents === 'number' ? req.body.amount_cents : undefined,
-      method: typeof req.body.method === 'string' ? (req.body.method as PaymentMethod) : undefined,
-      fee_cents: typeof req.body.fee_cents === 'number' ? req.body.fee_cents : undefined,
-      paid_at: typeof req.body.paid_at === 'string' ? req.body.paid_at : undefined,
-    }),
-  );
-  add('POST', '/api/receivables/:id/redeem-voucher', (req, p) =>
-    app.finance.redeemGiftVoucherOnReceivable(requireCtx(req), parseIntParam(p.id, 'id'), {
-      voucher_code: String(req.body.voucher_code ?? ''),
-      amount_cents:
-        typeof req.body.amount_cents === 'number' ? req.body.amount_cents : undefined,
-    }),
-  );
-  add('POST', '/api/gift-vouchers', (req) =>
-    app.finance.createGiftVoucher(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/gift-vouchers', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('customer_id');
-    return app.finance.listGiftVouchers({
-      status: req.query.get('status') ?? undefined,
-      customer_id: cid ? parseIntParam(cid, 'customer_id') : undefined,
-    });
-  });
-  add('GET', '/api/payables', (req) => {
-    assertRole(requireCtx(req).user, FINANCIAL_ROLES);
-    const bid = req.query.get('booking_id');
-    return app.finance.listPayables({
-      booking_id: bid ? parseIntParam(bid, 'booking_id') : undefined,
-      status: req.query.get('status') ?? undefined,
-    });
-  });
-  add('POST', '/api/payables/:id/pay', (req, p) =>
-    app.finance.payPayable(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      typeof req.body.paid_at === 'string' ? req.body.paid_at : undefined,
-    ),
-  );
-  add('POST', '/api/finance/mark-overdue', (req) =>
-    app.finance.markOverdueAndCheckRisk(
-      requireCtx(req),
-      typeof req.body.as_of_date === 'string' ? req.body.as_of_date : undefined,
-    ),
-  );
-  add('GET', '/api/finance/cashflow', (req) => {
-    assertRole(requireCtx(req).user, FINANCIAL_ROLES);
-    return app.finance.getCashflowSummary();
-  });
-  add('GET', '/api/finance/bank-accounts', (req) => app.banking.listAccounts(requireCtx(req)));
-  add('POST', '/api/finance/bank-accounts', (req) => app.banking.createAccount(requireCtx(req), req.body as never));
-  add('POST', '/api/finance/bank-statements/import', (req) => app.banking.importStatement(requireCtx(req), req.body as never));
-  add('GET', '/api/finance/reconciliation', (req) => {
-    const account = req.query.get('bank_account_id');
-    return app.banking.listReconciliation(requireCtx(req),
-      account ? parseIntParam(account, 'bank_account_id') : undefined,
-      req.query.get('status') ?? undefined,
-      parseIntParam(req.query.get('page') ?? '1', 'page'));
-  });
-  add('POST', '/api/finance/reconciliation/:txId/match', (req, p) =>
-    app.banking.match(requireCtx(req), parseIntParam(p.txId, 'txId'), req.body as never),
-  );
-  add('GET', '/api/finance/fiscal-summary', (req) => {
-    const data = app.finance.getFiscalSummary(requireCtx(req), req.query.get('month') ?? '');
-    if (req.query.get('format') !== 'csv') return data;
-    const decimal = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-    const row = [
-      csvSafeCell(data.month, ';'), csvSafeCell(data.basis, ';'),
-      decimal(data.gross_revenue_cents), decimal(data.supplier_transfers_cents), decimal(data.intermediation_base_cents),
-    ];
-    return new RawHttpResponse(
-      '\uFEFFmês;regime;receita_bruta;repasses;base_intermediação\r\n' + row.join(';'),
-      'text/csv; charset=utf-8',
-    );
-  });
-  add('POST', '/api/bookings/:id/commissions/calculate', (req, p) =>
-    app.finance.calculateCommission(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('GET', '/api/commissions', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('consultant_id');
-    return app.finance.listCommissions(cid ? parseIntParam(cid, 'consultant_id') : undefined);
-  });
-  add('POST', '/api/commissions/:id/pay', (req, p) =>
-    app.finance.payCommission(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/bookings/:id/cancel', (req, p) =>
-    app.finance.cancelBooking(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/bookings/:id/cancel-preview', (req, p) =>
-    app.finance.previewCancellation(requireCtx(req), parseIntParam(p.id, 'id'), req.query.get('as_of_date') ?? undefined),
-  );
-  add('POST', '/api/bookings/:id/refund-requests', (req, p) =>
-    app.finance.requestRefund(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/refund-requests', (req) => {
-    requireCtx(req);
-    const bid = req.query.get('booking_id');
-    const cid = req.query.get('customer_id');
-    return app.finance.listRefundRequests({
-      status: req.query.get('status') ?? undefined,
-      booking_id: bid ? parseIntParam(bid, 'booking_id') : undefined,
-      customer_id: cid ? parseIntParam(cid, 'customer_id') : undefined,
-    });
-  });
-  add('PATCH', '/api/refund-requests/:id', (req, p) =>
-    app.finance.updateRefundRequest(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/reports/refunds', (req) => {
-    requireCtx(req);
-    return app.finance.getRefundAnalytics();
-  });
-  add('GET', '/api/bookings/:id/dre', (req, p) => {
-    assertRole(requireCtx(req).user, FINANCIAL_ROLES);
-    return app.finance.getBookingDre(parseIntParam(p.id, 'id'));
-  });
-
-  // F30-F36: Alerts, Incidents, NPS, Reports, Export
-  add('POST', '/api/operations/alerts/scan', (req) =>
-    app.operations.scanOperationalAlerts(
-      requireCtx(req),
-      typeof req.body.as_of_date === 'string' ? req.body.as_of_date : undefined,
-    ),
-  );
-  add('GET', '/api/operations/alerts', (req) => {
-    requireCtx(req);
-    return app.operations.listAlerts(req.query.get('status') ?? undefined);
-  });
-  add('PATCH', '/api/operations/alerts/:id/resolve', (req, p) =>
-    app.operations.resolveAlert(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      (req.body.status as 'resolvido' | 'ignorado') ?? 'resolvido',
-    ),
-  );
-  add('POST', '/api/bookings/:id/incidents', (req, p) =>
-    app.operations.createIncident(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/incidents', (req) => {
-    requireCtx(req);
-    return app.operations.listIncidents(req.query.get('status') ?? undefined);
-  });
-  add('PATCH', '/api/incidents/:id', (req, p) =>
-    app.operations.updateIncident(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      req.body as {
-        status?: IncidentStatus;
-        resolution_notes?: string;
-        compensation_cents?: number;
-      },
-    ),
-  );
-  add('POST', '/api/bookings/:id/nps', (req, p) =>
-    app.operations.submitNps(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/reports/nps', (req) => {
-    requireCtx(req);
-    return app.operations.getNpsReport();
-  });
-  add('GET', '/api/reports/kpis', (req) => {
-    requireCtx(req);
-    return app.operations.getExecutiveKpis();
-  });
-  add('GET', '/api/search', (req) =>
-    app.operations.globalSearch(requireCtx(req), req.query.get('q') ?? ''),
-  );
-  add('GET', '/api/operations/calendar', (req) =>
-    app.operations.getOperationalCalendar(
-      requireCtx(req),
-      req.query.get('from') ?? undefined,
-      req.query.get('to') ?? undefined,
-    ),
-  );
-  add('GET', '/api/settings/agency', (req) => {
-    assertRole(requireCtx(req).user, MANAGEMENT_ROLES);
-    return app.operations.getAgencySettings(true);
-  });
-  add('PUT', '/api/settings/agency', (req) =>
-    app.operations.updateAgencySettings(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/webhooks', (req) => app.webhooks.listWebhooks(requireCtx(req)));
-  add('POST', '/api/webhooks/process-retries', (req) => app.webhooks.processRetries(requireCtx(req)));
-  add('POST', '/api/webhooks', (req) => app.webhooks.createWebhook(requireCtx(req), req.body as never));
-  add('PATCH', '/api/webhooks/:id', (req, p) =>
-    app.webhooks.updateWebhook(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('DELETE', '/api/webhooks/:id', (req, p) =>
-    app.webhooks.deleteWebhook(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('GET', '/api/webhooks/:id/deliveries', (req, p) =>
-    app.webhooks.listDeliveries(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/webhooks/:id/test', (req, p) =>
-    app.webhooks.testWebhook(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
+  registerBookingRoutes(app, add);
+  registerFinanceRoutes(app, add);
+  registerOperationsRoutes(app, add);
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const corsHeaders = buildCorsHeaders(req);
