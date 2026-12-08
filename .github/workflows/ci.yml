@@ -26,11 +26,17 @@ jobs:
           node-version-file: package.json
           cache: npm
       - name: Instalar dependências do lockfile
-        run: npm ci
+        run: npm ci --no-audit
+      - name: Auditar dependências npm
+        if: runner.os == 'Linux'
+        run: npm audit --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Verificar tipos
         run: npm run typecheck
+      - name: Limpar a saída da interface
+        run: >-
+          node -e "require('node:fs').rmSync('public/dist', { recursive: true, force: true })"
       - name: Compilar a interface
         if: runner.os == 'Linux'
         run: npm run build:web
@@ -38,7 +44,14 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run build:exe
       - name: Conferir os arquivos gerados
-        run: git -c core.safecrlf=false diff --exit-code -- public/dist
+        shell: bash
+        run: |
+          tracked_changes="$(git -c core.safecrlf=false diff --name-status HEAD -- public/dist)"
+          untracked_files="$(git ls-files --others -- public/dist)"
+          if [[ -n "$tracked_changes" || -n "$untracked_files" ]]; then
+            printf '%s\n' "$tracked_changes" "$untracked_files"
+            exit 1
+          fi
       - name: Executar testes automatizados
         run: npm test
       - name: Verificar inicialização com Docker Compose

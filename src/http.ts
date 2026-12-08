@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -1129,10 +1130,11 @@ export function createHttpHandler(
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const corsHeaders = buildCorsHeaders(req);
+    const method = (req.method ?? 'GET').toUpperCase();
+    let routePattern: string | null = null;
     try {
       const rawUrl = req.url ?? '/';
       const url = new URL(rawUrl, 'http://localhost');
-      const method = (req.method ?? 'GET').toUpperCase();
 
       if (method === 'OPTIONS') {
         res.writeHead(204, { ...SECURITY_HEADERS, ...corsHeaders });
@@ -1156,6 +1158,7 @@ export function createHttpHandler(
       if (!matched) {
         throw new NotFoundError(`Rota ${method} ${url.pathname}`);
       }
+      routePattern = matched.route.pattern;
       const ip = req.socket?.remoteAddress ?? 'local';
       if (matched.route.pattern.startsWith('/api/public/')) {
         publicLimiter.assertAllowed(ip);
@@ -1237,7 +1240,21 @@ export function createHttpHandler(
         );
         return;
       }
-      sendJson(req, res, 500, { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Erro interno inesperado' } }, corsHeaders);
+      const requestId = randomUUID();
+      console.error(JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: 'error',
+        event: 'http_internal_error',
+        status: 500,
+        request_id: requestId,
+        method,
+        route: routePattern,
+      }));
+      sendJson(req, res, 500, { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Erro interno inesperado' } }, {
+        ...corsHeaders,
+        'X-Request-Id': requestId,
+        'Access-Control-Expose-Headers': 'X-Request-Id',
+      });
     }
   };
 }
