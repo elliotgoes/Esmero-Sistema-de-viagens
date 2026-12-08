@@ -83,6 +83,8 @@ O banco e as chaves ficam em `data/voyage.db` e `data/.voyage-secrets.json`, ao 
 
 O backend executa TypeScript diretamente no Node.js 24 e usa `node:sqlite`. A interface é uma SPA em módulos ES. Depois de clonar, execute na raiz. Os testes usam bancos SQLite temporários e serviços locais, sem contas ou chaves externas.
 
+Consulte o [guia de contribuição](CONTRIBUTING.md) para localizar os módulos e o [histórico de mudanças](CHANGELOG.md) para acompanhar o produto.
+
 ```sh
 npm ci
 npm run lint
