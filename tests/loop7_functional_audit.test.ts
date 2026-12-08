@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
+import { readRegisteredHttpOperations } from './helpers/http_routes.ts';
 import { once } from 'node:events';
-import fs from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -177,9 +177,7 @@ test('webhook real preserva assinatura, agenda backoff e reenvia para o mesmo de
 test('OpenAPI cobre cada método real incluindo as rotas do Loop 7', async () => {
   const response = await fetch(base + '/api/openapi.json');
   const spec = await response.json() as { paths: Record<string, Record<string, unknown>> };
-  const routeFile = fs.readFileSync(new URL('../src/http.ts', import.meta.url), 'utf8');
-  const registered = [...routeFile.matchAll(/\badd\(\s*'([A-Z]+)',\s*'(\/api\/[^']+)'/g)]
-    .map((match) => match[1]!.toLowerCase() + ' ' + match[2]!.replace(/:(\w+)/g, '{$1}')).sort();
+  const registered = readRegisteredHttpOperations();
   const documented = Object.entries(spec.paths).flatMap(([name, methods]) => Object.keys(methods).map((method) => method + ' ' + name)).sort();
   assert.deepEqual(documented, registered);
 });

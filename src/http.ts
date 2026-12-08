@@ -9,7 +9,6 @@ import {
   DomainError,
   ForbiddenError,
   NotFoundError,
-  ValidationError,
 } from './errors.ts';
 import {
   buildCorsHeaders,
@@ -20,9 +19,20 @@ import {
   sendJson,
   tryServeStatic,
 } from './http_transport.ts';
+import { registerCatalogRoutes } from './http_routes/catalog.ts';
+import { registerCrmRoutes } from './http_routes/crm.ts';
+import { registerQuoteRoutes } from './http_routes/quotes.ts';
+import {
+  parseIntParam,
+  publicPackageTerms,
+  requireCtx,
+  type AddRoute,
+  type RouteDef,
+  type RouteParams,
+} from './http_routes/shared.ts';
 import { buildOpenApiSpec, routeSuccessStatus } from './openapi.ts';
 import { assertRole, verifyAuthToken, type TokenPayload } from './security.ts';
-import { resolveShareLink, revokeShareLink } from './share_links.ts';
+import { resolveShareLink } from './share_links.ts';
 import type {
   BookingItemStatus,
   BookingStatus,
@@ -33,17 +43,8 @@ import type {
 } from './types.ts';
 import { Roles } from './types.ts';
 
-type RouteParams = Record<string, string>;
 const FINANCIAL_ROLES = [Roles.ADMIN, Roles.GERENTE, Roles.FINANCEIRO] as const;
 const MANAGEMENT_ROLES = [Roles.ADMIN, Roles.GERENTE] as const;
-
-interface RouteDef {
-  method: string;
-  pattern: string;
-  segments: string[];
-  public?: boolean;
-  handler: (req: ParsedRequest, params: RouteParams) => unknown;
-}
 
 function createWindowRateLimiter(maxFailures: number, windowMs: number, messagePrefix: string) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
@@ -86,24 +87,6 @@ function createWindowRateLimiter(maxFailures: number, windowMs: number, messageP
       buckets.delete(key);
     },
   };
-}
-
-interface ParsedRequest {
-  method: string;
-  path: string;
-  query: URLSearchParams;
-  body: Record<string, unknown>;
-  ctx: RequestContext | null;
-  tokenPayload: TokenPayload | null;
-  ip: string;
-}
-
-function parseIntParam(raw: string | undefined, name: string): number {
-  const num = Number(raw);
-  if (!raw || !Number.isInteger(num) || num <= 0) {
-    throw new ValidationError(`Parâmetro '${name}' inválido: ${String(raw)}`);
-  }
-  return num;
 }
 
 function matchRoute(
@@ -165,12 +148,7 @@ export function createHttpHandler(
     };
   };
 
-  const add = (
-    method: string,
-    pattern: string,
-    handler: RouteDef['handler'],
-    isPublic = false,
-  ): void => {
+  const add: AddRoute = (method, pattern, handler, isPublic = false) => {
     routes.push({
       method,
       pattern,
@@ -178,16 +156,6 @@ export function createHttpHandler(
       public: isPublic,
       handler,
     });
-  };
-
-  const requireCtx = (req: ParsedRequest): RequestContext => {
-    if (!req.ctx) throw new AuthError();
-    return req.ctx;
-  };
-  const publicPackageTerms = (id: unknown) => {
-    if (id == null) return { inclusions: [], exclusions: [] };
-    const { inclusions, exclusions } = app.catalog.getPackageById(Number(id));
-    return { inclusions, exclusions };
   };
 
   // F36: Health check
@@ -271,313 +239,9 @@ export function createHttpHandler(
     }),
   );
 
-  // F4-F8: CRM Customers, Travelers, Documents, 360 Overview
-  add('POST', '/api/customers', (req) =>
-    app.crm.createCustomer(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/customers', (req) => {
-    requireCtx(req);
-    return app.crm.searchCustomers({
-      q: req.query.get('q') ?? undefined,
-      type: req.query.get('type') ?? undefined,
-      vip_tier: req.query.get('vip_tier') ?? undefined,
-      page: req.query.get('page') ? Number(req.query.get('page')) : undefined,
-      limit: req.query.get('limit') ? Number(req.query.get('limit')) : undefined,
-    });
-  });
-  add('GET', '/api/customers/:id', (req, p) => {
-    requireCtx(req);
-    return app.crm.getCustomerById(parseIntParam(p.id, 'id'));
-  });
-  add('PUT', '/api/customers/:id', (req, p) =>
-    app.crm.updateCustomer(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/customers/:id/overview', (req, p) => {
-    requireCtx(req);
-    return app.crm.getCustomerOverview(parseIntParam(p.id, 'id'));
-  });
-  add('GET', '/api/customers/:id/lgpd-export', (req, p) => {
-    const id = parseIntParam(p.id, 'id');
-    const data = app.crm.exportCustomerData(requireCtx(req), id);
-    return new RawHttpResponse(JSON.stringify(data, null, 2), 'application/json; charset=utf-8', 200, {
-      'Content-Disposition': `attachment; filename="titular-${id}-lgpd.json"`,
-    });
-  });
-  add('POST', '/api/customers/:id/lgpd-anonymize', (req, p) =>
-    app.crm.anonymizeCustomer(requireCtx(req), parseIntParam(p.id, 'id'), req.body),
-  );
-  add('POST', '/api/customers/:id/interactions', (req, p) =>
-    app.crm.createInteraction(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/customers/:id/interactions', (req, p) => {
-    requireCtx(req);
-    return app.crm.listInteractions(parseIntParam(p.id, 'id'));
-  });
-  add('PATCH', '/api/interactions/:id/complete', (req, p) =>
-    app.crm.completeInteraction(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-
-  add('POST', '/api/travelers', (req) =>
-    app.crm.createTraveler(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/travelers', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('customer_id');
-    return app.crm.listTravelers(cid ? parseIntParam(cid, 'customer_id') : undefined);
-  });
-  add('PUT', '/api/travelers/:id', (req, p) =>
-    app.crm.updateTraveler(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('POST', '/api/travelers/:id/documents', (req, p) =>
-    app.crm.addTravelDocument(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/travelers/:id/documents', (req, p) => {
-    const ctx = requireCtx(req);
-    const unmask = req.query.get('unmask') === 'true';
-    if (unmask) {
-      assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.CONSULTOR, Roles.OPERACIONAL]);
-    }
-    return app.crm.listTravelDocuments(parseIntParam(p.id, 'id'), unmask);
-  });
-  add('GET', '/api/travelers/:id/documents/:docId', (req, p) =>
-    app.crm.getTravelDocumentById(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.docId, 'docId'),
-    ),
-  );
-  add('PATCH', '/api/travelers/:id/documents/:docId/verify', (req, p) =>
-    app.crm.verifyTravelDocument(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.docId, 'docId'),
-      req.body.verified === undefined ? true : Boolean(req.body.verified),
-    ),
-  );
-  add('POST', '/api/travelers/:id/loyalty', (req, p) =>
-    app.crm.addTravelerLoyalty(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('GET', '/api/travelers/:id/loyalty', (req, p) => {
-    const ctx = requireCtx(req);
-    const unmask = req.query.get('unmask') === 'true';
-    if (unmask) {
-      assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.CONSULTOR, Roles.OPERACIONAL]);
-    }
-    return app.crm.listTravelerLoyalty(parseIntParam(p.id, 'id'), unmask);
-  });
-  add('DELETE', '/api/travelers/:id/loyalty/:loyaltyId', (req, p) =>
-    app.crm.deleteTravelerLoyalty(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.loyaltyId, 'loyaltyId'),
-    ),
-  );
-
-  // F9-F12: Suppliers, FX, Products, Packages
-  add('POST', '/api/suppliers', (req) =>
-    app.catalog.createSupplier(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/suppliers', (req) => {
-    requireCtx(req);
-    return app.catalog.listSuppliers(req.query.get('active_only') === 'true');
-  });
-  add('PATCH', '/api/suppliers/:id', (req, p) =>
-    app.catalog.updateSupplier(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-
-  add('POST', '/api/fx-rates', (req) =>
-    app.catalog.setFxRate(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/fx-rates', (req) => {
-    requireCtx(req);
-    return app.catalog.listFxRates();
-  });
-  add('POST', '/api/fx-rates/convert', (req) => {
-    requireCtx(req);
-    return app.catalog.convertToBrl(
-      String(req.body.currency_code ?? ''),
-      Number(req.body.amount_orig_cents),
-    );
-  });
-
-  add('POST', '/api/catalog/products', (req) =>
-    app.catalog.createProduct(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/catalog/products', (req) => {
-    requireCtx(req);
-    return app.catalog.listProducts({
-      service_type: req.query.get('service_type') ?? undefined,
-      destination: req.query.get('destination') ?? undefined,
-    });
-  });
-
-  add('POST', '/api/packages', (req) =>
-    app.catalog.createPackageTemplate(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/packages', (req) => {
-    requireCtx(req);
-    return app.catalog.listPackages();
-  });
-  add('GET', '/api/package-orders', (req) => {
-    const filter = req.query.get('package_id');
-    return app.packageOrders.list(requireCtx(req), {
-      status: req.query.get('status') ?? undefined,
-      packageId: filter === null ? undefined : parseIntParam(filter, 'package_id'),
-    });
-  });
-  add('PATCH', '/api/package-orders/:id/status', (req, p) =>
-    app.packageOrders.updateStatus(requireCtx(req), parseIntParam(p.id, 'id'), req.body.status),
-  );
-  add('POST', '/api/package-orders/:id/convert', (req, p) =>
-    app.packageOrders.convert(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('PATCH', '/api/packages/:id', (req, p) =>
-    app.catalog.updatePackageTemplate(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('POST', '/api/promo-codes', (req) =>
-    app.catalog.createPromoCode(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/promo-codes', (req) => {
-    requireCtx(req);
-    return app.catalog.listPromoCodes(req.query.get('active_only') === 'true');
-  });
-  add('POST', '/api/packages/:id/waitlist', (req, p) =>
-    app.operations.addToPackageWaitlist(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      req.body as never,
-    ),
-  );
-  add('GET', '/api/packages/:id/waitlist', (req, p) => {
-    requireCtx(req);
-    return app.operations.listWaitlist(parseIntParam(p.id, 'id'));
-  });
-  add('POST', '/api/packages/:id/waitlist/promote', (req, p) =>
-    app.operations.promoteNextWaitlist(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-
-  // F33: Corporate Policies
-  add('POST', '/api/corporate/policies', (req) =>
-    app.operations.upsertCorporatePolicy(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/corporate/policies', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('customer_id');
-    return app.operations.listCorporatePolicies(cid ? parseIntParam(cid, 'customer_id') : undefined);
-  });
-
-  // F13-F18: Quotes, Items, Discount Approval, Itinerary, Expiration, Conversion
-  add('POST', '/api/quotes', (req) =>
-    app.quotes.createQuote(requireCtx(req), req.body as never),
-  );
-  add('GET', '/api/quotes', (req) => {
-    requireCtx(req);
-    const cid = req.query.get('customer_id');
-    return app.quotes.listQuotes({
-      status: req.query.get('status') ?? undefined,
-      customer_id: cid ? parseIntParam(cid, 'customer_id') : undefined,
-    });
-  });
-  add('POST', '/api/quotes/expire-overdue', (req) =>
-    app.quotes.expireOverdueQuotes(
-      requireCtx(req),
-      typeof req.body.as_of_date === 'string' ? req.body.as_of_date : undefined,
-    ),
-  );
-  add('GET', '/api/quotes/:id', (req, p) => {
-    requireCtx(req);
-    return app.quotes.getQuoteById(parseIntParam(p.id, 'id'));
-  });
-  add('POST', '/api/quotes/:id/items', (req, p) =>
-    app.quotes.addQuoteItem(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('DELETE', '/api/quotes/:id/items/:itemId', (req, p) =>
-    app.quotes.removeQuoteItem(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      parseIntParam(p.itemId, 'itemId'),
-    ),
-  );
-  add('POST', '/api/quotes/:id/itinerary', (req, p) =>
-    app.quotes.setItineraryDays(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      (req.body.days as never) ?? [],
-    ),
-  );
-  add('POST', '/api/quotes/:id/submit', (req, p) =>
-    app.quotes.submitQuote(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      typeof req.body.extra_discount_cents === 'number'
-        ? req.body.extra_discount_cents
-        : undefined,
-    ),
-  );
-  add('POST', '/api/quotes/:id/approve-discount', (req, p) =>
-    app.quotes.approveQuoteDiscount(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/quotes/:id/approve', (req, p) =>
-    app.quotes.approveQuoteByClient(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/quotes/:id/reject', (req, p) =>
-    app.quotes.rejectQuote(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      String(req.body.reason ?? ''),
-    ),
-  );
-  add('POST', '/api/quotes/:id/revise', (req, p) =>
-    app.quotes.reviseQuote(requireCtx(req), parseIntParam(p.id, 'id')),
-  );
-  add('POST', '/api/quotes/:id/duplicate', (req, p) =>
-    app.quotes.duplicateQuote(requireCtx(req), parseIntParam(p.id, 'id'), req.body as never),
-  );
-  add('POST', '/api/quotes/:id/apply-promo', (req, p) =>
-    app.quotes.applyPromoCode(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      String(req.body.code ?? ''),
-    ),
-  );
-  add('POST', '/api/quotes/:id/convert', (req, p) =>
-    app.quotes.convertToBooking(requireCtx(req), parseIntParam(p.id, 'id'), {
-      as_of_date: typeof req.body.as_of_date === 'string' ? req.body.as_of_date : undefined,
-      override_corporate_policy: Boolean(req.body.override_corporate_policy),
-    }),
-  );
-  add('POST', '/api/quotes/:id/share-link', (req, p) =>
-    app.quotes.createShareLink(
-      requireCtx(req),
-      parseIntParam(p.id, 'id'),
-      typeof req.body.expires_in_days === 'number' ? req.body.expires_in_days : undefined,
-      Boolean(req.body.force_new),
-    ),
-  );
-  add('DELETE', '/api/share-links/:token', (req, p) =>
-    revokeShareLink(app.db, requireCtx(req), String(p.token ?? '')),
-  );
-  add(
-    'GET',
-    '/api/public/proposals/:token',
-    (_req, p) => {
-      const token = String(p.token ?? '');
-      const proposal = app.quotes.getPublicProposalByToken(token);
-      const quoteId = resolveShareLink(app.db, token, 'quote').entity_id;
-      const booking = app.db.prepare('SELECT id FROM bookings WHERE quote_id = ?').get(quoteId);
-      const quote = app.db.prepare('SELECT package_id FROM quotes WHERE id = ?').get(quoteId);
-      return { ...proposal, ...publicPackageTerms(quote?.package_id),
-        pix: booking ? app.finance.getPublicBookingPix(Number(booking.id)) : null };
-    },
-    true,
-  );
-  add(
-    'POST',
-    '/api/public/proposals/:token/respond',
-    (req, p) => app.quotes.respondPublicProposal(String(p.token ?? ''), req.body as never),
-    true,
-  );
-
+  registerCrmRoutes(app, add);
+  registerCatalogRoutes(app, add);
+  registerQuoteRoutes(app, add);
   // F19-F23: Bookings, Travelers, Rooming, PNR, Readiness, Voucher
   add('GET', '/api/bookings', (req) => {
     requireCtx(req);
@@ -667,7 +331,7 @@ export function createHttpHandler(
       const voucher = app.bookings.getPublicVoucherByToken(token);
       const bookingId = resolveShareLink(app.db, token, 'booking').entity_id;
       const booking = app.db.prepare('SELECT package_id FROM bookings WHERE id = ?').get(bookingId);
-      return { ...voucher, ...publicPackageTerms(booking?.package_id), pix: app.finance.getPublicBookingPix(bookingId) };
+      return { ...voucher, ...publicPackageTerms(app, booking?.package_id), pix: app.finance.getPublicBookingPix(bookingId) };
     },
     true,
   );

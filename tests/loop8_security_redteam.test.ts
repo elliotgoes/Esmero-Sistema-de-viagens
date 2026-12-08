@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
+import { readRegisteredHttpOperations } from './helpers/http_routes.ts';
 import { once } from 'node:events';
-import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
@@ -283,9 +283,7 @@ test('paridade OpenAPI e autenticação em toda rota privada', async () => {
   const api = await request('GET', '/api/openapi.json', undefined, '');
   assert.equal(api.status, 200);
   const spec = await api.json() as { paths: Record<string, Record<string, { security: unknown[] }>> };
-  const routeFile = fs.readFileSync(new URL('../src/http.ts', import.meta.url), 'utf8');
-  const routes = [...routeFile.matchAll(/\badd\(\s*'([A-Z]+)',\s*'(\/api\/[^']+)'/g)]
-    .map((m) => m[1]!.toLowerCase() + ' ' + m[2]!.replace(/:(\w+)/g, '{$1}')).sort();
+  const routes = readRegisteredHttpOperations();
   const operations = Object.entries(spec.paths).flatMap(([path, methods]) =>
     Object.entries(methods).map(([method, doc]) => ({ path, method, doc })));
   assert.deepEqual(operations.map(({ path, method }) => method + ' ' + path).sort(), routes);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
+import { readRegisteredHttpOperations } from './helpers/http_routes.ts';
 import { once } from 'node:events';
-import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createTestApp, TEST_DEMO_PASSWORD } from './helpers/demo.ts';
@@ -257,9 +257,7 @@ test('falha no vínculo do titular conserva o pedido e as vagas sem gravar reser
 test('OpenAPI replica as rotas e declara o contrato de checkout', async () => {
   const response = await request('GET', '/api/openapi.json', undefined, null);
   const spec = await response.json() as { paths: Record<string, Record<string, { requestBody?: object; security: unknown[] }>> };
-  const code = fs.readFileSync(new URL('../src/http.ts', import.meta.url), 'utf8');
-  const registered = [...code.matchAll(/\badd\(\s*'([A-Z]+)',\s*'(\/api\/[^']+)'/g)]
-    .map((entry) => entry[1]!.toLowerCase() + ' ' + entry[2]!.replace(/:(\w+)/g, '{$1}')).sort();
+  const registered = readRegisteredHttpOperations();
   const documented = Object.entries(spec.paths).flatMap(([path, methods]) => Object.keys(methods).map((method) => method + ' ' + path)).sort();
   assert.deepEqual(documented, registered);
   const checkout = spec.paths['/api/public/packages/{id}/order']?.post;

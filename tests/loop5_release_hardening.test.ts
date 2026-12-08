@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readRegisteredHttpOperations } from './helpers/http_routes.ts';
 import fs from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -187,10 +188,7 @@ test('OpenAPI documenta com paridade todos os métodos e caminhos do roteador', 
   assert.equal(status, 200);
   assert.equal(json.openapi, '3.1.0');
   assert.equal(json.components.securitySchemes.bearerAuth.scheme, 'bearer');
-  const source = fs.readFileSync(new URL('../src/http.ts', import.meta.url), 'utf8');
-  const expected = [...source.matchAll(/\badd\(\s*'([A-Z]+)',\s*'(\/api\/[^']+)'/g)].map(([, method, route]) =>
-    (method?.toLowerCase() ?? '') + ' ' + route?.replace(/:(\w+)/g, '{$1}'),
-  );
+  const expected = readRegisteredHttpOperations();
   const documented = Object.entries(json.paths as Record<string, object>).flatMap(([route, methods]) =>
     Object.keys(methods).map((method) => method + ' ' + route),
   );
