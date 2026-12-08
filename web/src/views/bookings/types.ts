@@ -117,3 +117,10 @@ export interface VoucherResult {
   };
   itinerary: BookingDetail['itinerary'];
 }
+
+export interface BookingTravelerOption {
+  id: number;
+  customer_id: number | null;
+  full_name: string;
+  category: string;
+}

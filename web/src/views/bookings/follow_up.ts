@@ -1,6 +1,16 @@
 import { apiRequest } from '../../api.js';
 import { hasAnyRole } from '../../state.js';
-import { escapeHtml, formatDate, formatDateTime, formatMoney, statusBadge } from '../../ui.js';
+import {
+  closeOverlay,
+  escapeHtml,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  openModal,
+  parseMoneyToCents,
+  showToast,
+  statusBadge,
+} from '../../ui.js';
 import type { BookingDetail } from './types.js';
 
 export async function renderBookingPostSale(bookingId: number, b: BookingDetail): Promise<string> {
@@ -176,4 +186,191 @@ export async function renderBookingCare(bookingId: number, b: BookingDetail, can
           }
         </div>
       `;
+}
+
+export function bindBookingFollowUpActions(
+  container: HTMLElement,
+  bookingId: number,
+  b: BookingDetail,
+  draw: () => Promise<void>,
+): void {
+  container.querySelector('#btn-new-inc')?.addEventListener('click', () => {
+    openModal({
+      title: 'Registrar Ocorrência / Pós-Venda',
+      bodyHtml: `
+          <form id="form-inc" class="form-grid">
+            <div class="field"><label>Categoria</label><input class="input" name="category" placeholder="Ex: Voo alterado, Overbooking" required /></div>
+            <div class="field"><label>Severidade</label>
+              <select class="input" name="severity"><option value="baixa">baixa</option><option value="media">media</option><option value="alta">alta</option><option value="critica">critica</option></select>
+            </div>
+            <div class="field" style="grid-column:1/-1"><label>Descrição</label><textarea class="input" name="description" rows="3" required></textarea></div>
+          </form>
+        `,
+      footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-inc">Registrar</button>`,
+      onMount(box) {
+        box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+        box.querySelector('#form-inc')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget as HTMLFormElement);
+          try {
+            await apiRequest('POST', `/api/bookings/${bookingId}/incidents`, {
+              category: String(fd.get('category')),
+              severity: String(fd.get('severity')),
+              description: String(fd.get('description')),
+            });
+            closeOverlay();
+            showToast('Ocorrência aberta', 'success');
+            await draw();
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao registrar', 'error');
+          }
+        });
+      },
+    });
+  });
+
+  container.querySelectorAll('[data-res-inc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const incId = Number((btn as HTMLElement).dataset.resInc);
+      openModal({
+        title: `Resolver Ocorrência #${incId}`,
+        bodyHtml: `
+            <form id="form-res-inc" class="form-grid">
+              <div class="field" style="grid-column:1/-1"><label>Notas de Resolução</label><textarea class="input" name="resolution_notes" rows="2" required></textarea></div>
+              <div class="field"><label>Compensação (R$)</label><input class="input" name="compensation" value="0.00" /></div>
+            </form>
+          `,
+        footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-res-inc">Concluir Ocorrência</button>`,
+        onMount(box) {
+          box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+          box.querySelector('#form-res-inc')?.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.currentTarget as HTMLFormElement);
+            try {
+              await apiRequest('PATCH', `/api/incidents/${incId}`, {
+                status: 'resolvida',
+                resolution_notes: String(fd.get('resolution_notes')),
+                compensation_cents: parseMoneyToCents(String(fd.get('compensation'))),
+              });
+              closeOverlay();
+              showToast('Ocorrência resolvida', 'success');
+              await draw();
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Erro ao resolver', 'error');
+            }
+          });
+        },
+      });
+    });
+  });
+
+  container.querySelector('#form-nps')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    try {
+      await apiRequest('POST', `/api/bookings/${bookingId}/nps`, {
+        score: Number(fd.get('score')),
+        comment: String(fd.get('comment')) || undefined,
+      });
+      showToast('NPS registrado!', 'success');
+      await draw();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao registrar NPS', 'error');
+    }
+  });
+
+  container.querySelector('#btn-add-insurance')?.addEventListener('click', () => {
+    openModal({
+      title: `Nova Apólice de Seguro — ${b.code}`,
+      bodyHtml: `
+          <form id="form-bk-ins" class="form-grid">
+            <div class="field"><label>Seguradora</label><input class="input" name="insurer_name" placeholder="Assist Card / Allianz" required /></div>
+            <div class="field"><label>Plano</label><input class="input" name="plan_name" placeholder="AC 150 Europa" required /></div>
+            <div class="field"><label>Nº Apólice</label><input class="input" name="policy_number" required /></div>
+            <div class="field"><label>Cobertura Médica (USD)</label><input class="input" name="medical_coverage_usd" type="number" min="0" value="60000" /></div>
+            <div class="field"><label>Início Vigência</label><input class="input" name="coverage_start" type="date" value="${escapeHtml(b.departure_date)}" required /></div>
+            <div class="field"><label>Fim Vigência</label><input class="input" name="coverage_end" type="date" value="${escapeHtml(b.return_date)}" required /></div>
+            <div class="field" style="grid-column:1/-1"><label>Plantão Emergência</label><input class="input" name="emergency_phone" placeholder="+55 11 4000-0000" /></div>
+          </form>
+        `,
+      footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-bk-ins">Salvar Apólice</button>`,
+      onMount(box) {
+        box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+        box.querySelector('#form-bk-ins')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget as HTMLFormElement);
+          const medRaw = String(fd.get('medical_coverage_usd') ?? '').trim();
+          try {
+            await apiRequest('POST', `/api/bookings/${bookingId}/insurances`, {
+              insurer_name: String(fd.get('insurer_name')),
+              plan_name: String(fd.get('plan_name')),
+              policy_number: String(fd.get('policy_number')),
+              coverage_start: String(fd.get('coverage_start')),
+              coverage_end: String(fd.get('coverage_end')),
+              medical_coverage_usd: medRaw ? Number(medRaw) : undefined,
+              emergency_phone: String(fd.get('emergency_phone') ?? '') || undefined,
+            });
+            closeOverlay();
+            showToast('Apólice registrada!', 'success');
+            await draw();
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao salvar apólice', 'error');
+          }
+        });
+      },
+    });
+  });
+
+  container.querySelector('#btn-req-refund')?.addEventListener('click', () => {
+    openModal({
+      title: `Solicitar Reembolso — ${b.code}`,
+      bodyHtml: `
+          <form id="form-bk-refund" class="form-grid">
+            <div class="field"><label>Valor (R$)</label><input class="input" name="amount" value="${(b.total_paid_cents / 100).toFixed(2)}" required /></div>
+            <div class="field"><label>Modalidade</label>
+              <select class="input" name="refund_mode">
+                <option value="reembolso">Reembolso Financeiro</option>
+                <option value="credito">Crédito na Carteira</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1/-1"><label>Motivo</label><input class="input" name="reason" required /></div>
+          </form>
+        `,
+      footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-danger" type="submit" form="form-bk-refund">Enviar Solicitação</button>`,
+      onMount(box) {
+        box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+        box.querySelector('#form-bk-refund')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget as HTMLFormElement);
+          try {
+            await apiRequest('POST', `/api/bookings/${bookingId}/refund-requests`, {
+              amount_cents: parseMoneyToCents(String(fd.get('amount'))),
+              refund_mode: String(fd.get('refund_mode')),
+              reason: String(fd.get('reason')),
+            });
+            closeOverlay();
+            showToast('Solicitação de reembolso enviada ao financeiro', 'success');
+            await draw();
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao solicitar reembolso', 'error');
+          }
+        });
+      },
+    });
+  });
+
+  container.querySelector('#form-bk-note')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget as HTMLFormElement);
+    try {
+      await apiRequest('POST', `/api/bookings/${bookingId}/notes`, {
+        visibility: String(fd.get('visibility')),
+        content: String(fd.get('content')),
+      });
+      showToast('Nota publicada', 'success');
+      await draw();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao salvar nota', 'error');
+    }
+  });
 }

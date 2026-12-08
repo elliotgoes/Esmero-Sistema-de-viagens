@@ -1,6 +1,18 @@
 import { apiRequest } from '../../api.js';
-import { escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, statusBadge } from '../../ui.js';
-import type { BookingDetail, ReadinessResult, VoucherResult } from './types.js';
+import {
+  buildWhatsAppUrl,
+  closeOverlay,
+  confirmDialog,
+  escapeHtml,
+  formatDate,
+  formatDateTime,
+  formatDocument,
+  formatMoney,
+  openModal,
+  showToast,
+  statusBadge,
+} from '../../ui.js';
+import type { BookingDetail, BookingTravelerOption, ReadinessResult, VoucherResult } from './types.js';
 
 export function renderBookingOperations(b: BookingDetail, rooming: VoucherResult['rooming'], canPnr: boolean, canAssignTraveler: boolean): string {
   return `
@@ -261,4 +273,193 @@ export async function renderBookingVoucher(bookingId: number): Promise<string> {
   } catch (err) {
     return `<div class="alert-banner warning">${escapeHtml(err instanceof Error ? err.message : 'Voucher indisponível neste status')}</div>`;
   }
+}
+
+export function bindBookingVoucherActions(container: HTMLElement, bookingId: number, b: BookingDetail): void {
+  container.querySelector('#btn-print-voucher')?.addEventListener('click', () => window.print());
+  container.querySelector('#btn-wa-voucher')?.addEventListener('click', async (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    try {
+      const link = await apiRequest<{ public_hash: string }>(
+        'POST',
+        `/api/bookings/${bookingId}/share-link`,
+        {},
+      );
+      const cleanHash = link.public_hash.startsWith('#') ? link.public_hash : `#${link.public_hash}`;
+      const url = `${window.location.origin}/${cleanHash}`;
+      const custName = el.dataset.custName ?? '';
+      const msg = `Olá${custName ? ` ${custName}` : ''}! Seu voucher da reserva ${b.code} (${b.title} — ${b.destination}, embarque ${formatDate(b.departure_date)}) já está disponível online: ${url}`;
+      window.open(buildWhatsAppUrl(el.dataset.custPhone, msg), '_blank', 'noopener');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao gerar link de WhatsApp', 'error');
+    }
+  });
+}
+
+export function bindBookingOperationsActions(
+  container: HTMLElement,
+  bookingId: number,
+  b: BookingDetail,
+  allTravelers: BookingTravelerOption[],
+  draw: () => Promise<void>,
+): void {
+  container.querySelectorAll('[data-edit-pnr]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const itemId = Number((btn as HTMLElement).dataset.editPnr);
+      const item = b.items.find((x) => x.id === itemId);
+      if (!item) return;
+      openModal({
+        title: `Localizador (PNR) — ${item.description}`,
+        bodyHtml: `
+            <form id="form-pnr" class="form-grid">
+              <div class="field"><label>Localizador (PNR)</label><input class="input" name="pnr_code" value="${escapeHtml(item.pnr_code ?? '')}" /></div>
+              <div class="field"><label>Bilhete / E-ticket</label><input class="input" name="ticket_number" value="${escapeHtml(item.ticket_number ?? '')}" /></div>
+              <div class="field"><label>Status do Item</label>
+                <select class="input" name="status">
+                  ${['solicitado', 'confirmado', 'emitido', 'cancelado'].map((s) => `<option value="${s}" ${item.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field"><label>Deadline Fornecedor</label><input class="input" name="supplier_deadline" type="date" value="${escapeHtml(item.supplier_deadline ?? '')}" /></div>
+            </form>
+          `,
+        footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-pnr">Salvar PNR</button>`,
+        onMount(box) {
+          box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+          box.querySelector('#form-pnr')?.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.currentTarget as HTMLFormElement);
+            try {
+              await apiRequest('PATCH', `/api/bookings/${bookingId}/items/${itemId}/pnr`, {
+                pnr_code: String(fd.get('pnr_code')),
+                ticket_number: String(fd.get('ticket_number')),
+                status: String(fd.get('status')),
+                supplier_deadline: String(fd.get('supplier_deadline')) || undefined,
+              });
+              closeOverlay();
+              showToast('PNR atualizado', 'success');
+              await draw();
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Erro ao salvar PNR', 'error');
+            }
+          });
+        },
+      });
+    });
+  });
+
+  container.querySelector('#btn-assign-tr')?.addEventListener('click', () => {
+    const assignedIds = new Set(b.travelers.map((t) => t.traveler_id));
+    const available = allTravelers.filter((t) => !assignedIds.has(t.id));
+    const customerFirst = [...available].sort((a, bTr) => {
+      const aOwn = a.customer_id === b.customer_id ? 0 : 1;
+      const bOwn = bTr.customer_id === b.customer_id ? 0 : 1;
+      return aOwn - bOwn;
+    });
+    openModal({
+      title: 'Alocar Passageiro & Quarto (Rooming)',
+      bodyHtml:
+        customerFirst.length === 0
+          ? '<div class="empty-state">Todos os passageiros já estão vinculados. Cadastre outro passageiro no CRM. <a class="btn btn-primary btn-sm" href="#/crm">Abrir CRM</a></div>'
+          : `
+          <form id="form-assign-tr" class="form-grid">
+            <div class="field" style="grid-column:1/-1"><label>Passageiro</label>
+              <select class="input" name="traveler_id" required>
+                ${customerFirst.map((t) => `<option value="${t.id}">${escapeHtml(t.full_name)} (${escapeHtml(t.category)})${t.customer_id === b.customer_id ? ' ★' : ''}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Rótulo do Quarto</label><input class="input" name="room_label" placeholder="Ex: Quarto 101" /></div>
+            <div class="field"><label>Tipo de Quarto</label>
+              <select class="input" name="room_type">
+                <option value="single">single (1 pax)</option>
+                <option value="duplo">duplo (2 pax)</option>
+                <option value="triplo">triplo (3 pax)</option>
+                <option value="familia">familia (até 6 pax)</option>
+              </select>
+            </div>
+          </form>
+        `,
+      footerHtml:
+        customerFirst.length === 0
+          ? '<button class="btn" type="button" id="m-c">Fechar</button>'
+          : `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-assign-tr">Alocar</button>`,
+      onMount(box) {
+        box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+        box.querySelector('#form-assign-tr')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget as HTMLFormElement);
+          try {
+            await apiRequest('POST', `/api/bookings/${bookingId}/travelers`, {
+              traveler_id: Number(fd.get('traveler_id')),
+              room_label: String(fd.get('room_label')) || undefined,
+              room_type: String(fd.get('room_type')) || undefined,
+            });
+            closeOverlay();
+            showToast('Passageiro alocado', 'success');
+            await draw();
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao alocar', 'error');
+          }
+        });
+      },
+    });
+  });
+
+  container.querySelectorAll('[data-edit-room]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const travelerId = Number((btn as HTMLElement).dataset.editRoom);
+      const tr = b.travelers.find((x) => x.traveler_id === travelerId);
+      if (!tr) return;
+      openModal({
+        title: `Quarto (Rooming) — ${tr.full_name}`,
+        bodyHtml: `
+            <form id="form-edit-room" class="form-grid">
+              <div class="field"><label>Rótulo do Quarto</label><input class="input" name="room_label" placeholder="Ex: Quarto 101" value="${escapeHtml(tr.room_label ?? '')}" /></div>
+              <div class="field"><label>Tipo de Quarto</label>
+                <select class="input" name="room_type">
+                  <option value="">Não definido</option>
+                  ${(['single', 'duplo', 'triplo', 'familia'] as const).map((rt) => `<option value="${rt}" ${tr.room_type === rt ? 'selected' : ''}>${rt}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field" style="grid-column:1/-1"><label>Observações Especiais</label><input class="input" name="special_notes" value="${escapeHtml(tr.special_notes ?? '')}" /></div>
+            </form>
+          `,
+        footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-edit-room">Salvar Quarto</button>`,
+        onMount(box) {
+          box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+          box.querySelector('#form-edit-room')?.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.currentTarget as HTMLFormElement);
+            try {
+              const rtRaw = String(fd.get('room_type') ?? '').trim();
+              await apiRequest('PATCH', `/api/bookings/${bookingId}/travelers/${travelerId}`, {
+                room_label: String(fd.get('room_label') ?? '').trim() || null,
+                room_type: rtRaw || null,
+                special_notes: String(fd.get('special_notes') ?? '').trim() || null,
+              });
+              closeOverlay();
+              showToast('Rooming atualizado', 'success');
+              await draw();
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Erro ao atualizar quarto', 'error');
+            }
+          });
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-rem-tr]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const travelerId = Number((btn as HTMLElement).dataset.remTr);
+      const ok = await confirmDialog('Remover este passageiro da reserva?');
+      if (!ok) return;
+      try {
+        await apiRequest('DELETE', `/api/bookings/${bookingId}/travelers/${travelerId}`);
+        showToast('Passageiro removido da reserva', 'info');
+        await draw();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Erro ao remover passageiro', 'error');
+      }
+    });
+  });
 }

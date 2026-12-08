@@ -1,4 +1,5 @@
-import { escapeHtml, formatDate, formatMoney, statusBadge } from '../../ui.js';
+import { apiRequest } from '../../api.js';
+import { closeOverlay, escapeHtml, formatDate, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge } from '../../ui.js';
 export function renderBookingFinance(b, dre, canFinance, canPayOrCancel) {
     return `
         ${canPayOrCancel ? `<div class="kpi-grid">
@@ -69,4 +70,149 @@ export function renderBookingFinance(b, dre, canFinance, canPayOrCancel) {
           </div>
         </div>` : ''}
       `;
+}
+export function bindBookingFinanceActions(container, bookingId, b, draw) {
+    container.querySelectorAll('[data-pay-payable]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const payId = Number(btn.dataset.payPayable);
+            try {
+                await apiRequest('POST', `/api/payables/${payId}/pay`, {});
+                showToast('Repasse ao fornecedor quitado', 'success');
+                await draw();
+            }
+            catch (err) {
+                showToast(err instanceof Error ? err.message : 'Erro ao pagar fornecedor', 'error');
+            }
+        });
+    });
+    container.querySelector('#btn-gen-rec')?.addEventListener('click', () => {
+        openModal({
+            title: 'Gerar Plano de Parcelamento (Contas a Receber)',
+            bodyHtml: `
+          <form id="form-rec-plan" class="form-grid">
+            <div class="field"><label>Parcelas</label><input class="input" name="num_installments" type="number" min="1" max="24" value="2" required /></div>
+            <div class="field"><label>Meio de Pagamento</label>
+              <select class="input" name="method">
+                <option value="pix">pix</option><option value="cartao_credito">cartao_credito</option><option value="boleto">boleto</option><option value="transferencia">transferencia</option><option value="faturado_pj">faturado_pj</option><option value="credito_carteira">credito_carteira</option>
+              </select>
+            </div>
+            <div class="field"><label>1º Vencimento</label><input class="input" name="first_due_date" type="date" value="${new Date().toISOString().slice(0, 10)}" required /></div>
+            <div class="field"><label>Taxa Meio Pgto (%)</label><input class="input" name="fee_pct" type="number" step="0.1" min="0" max="20" value="0" /></div>
+          </form>
+        `,
+            footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-rec-plan">Gerar Parcelas</button>`,
+            onMount(box) {
+                box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+                box.querySelector('#form-rec-plan')?.addEventListener('submit', async (ev) => {
+                    ev.preventDefault();
+                    const fd = new FormData(ev.currentTarget);
+                    try {
+                        await apiRequest('POST', `/api/bookings/${bookingId}/receivables`, {
+                            num_installments: Number(fd.get('num_installments')),
+                            method: String(fd.get('method')),
+                            first_due_date: String(fd.get('first_due_date')),
+                            fee_pct: Number(fd.get('fee_pct')),
+                        });
+                        closeOverlay();
+                        showToast('Parcelamento gerado', 'success');
+                        await draw();
+                    }
+                    catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Erro ao gerar parcelas', 'error');
+                    }
+                });
+            },
+        });
+    });
+    container.querySelectorAll('[data-pay-rec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const recId = Number(btn.dataset.payRec);
+            const rec = b.receivables.find((x) => x.id === recId);
+            if (!rec)
+                return;
+            const saldo = rec.amount_cents - rec.paid_cents;
+            openModal({
+                title: `Baixar Pagamento — Parcela #${rec.installment_no}`,
+                bodyHtml: `
+            <form id="form-pay-rec" class="form-grid">
+              <div class="field"><label>Valor a Pagar (R$)</label><input class="input" name="amount" value="${(saldo / 100).toFixed(2)}" required /></div>
+              <div class="field"><label>Meio</label>
+                <select class="input" name="method">
+                  ${['pix', 'cartao_credito', 'boleto', 'transferencia', 'faturado_pj', 'credito_carteira'].map((m) => `<option value="${m}" ${rec.method === m ? 'selected' : ''}>${m}</option>`).join('')}
+                </select>
+              </div>
+            </form>
+          `,
+                footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-pay-rec">Confirmar Recebimento</button>`,
+                onMount(box) {
+                    box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+                    box.querySelector('#form-pay-rec')?.addEventListener('submit', async (ev) => {
+                        ev.preventDefault();
+                        const fd = new FormData(ev.currentTarget);
+                        try {
+                            await apiRequest('POST', `/api/receivables/${recId}/pay`, {
+                                amount_cents: parseMoneyToCents(String(fd.get('amount'))),
+                                method: String(fd.get('method')),
+                            });
+                            closeOverlay();
+                            showToast('Recebimento registrado', 'success');
+                            await draw();
+                        }
+                        catch (err) {
+                            showToast(err instanceof Error ? err.message : 'Erro ao baixar parcela', 'error');
+                        }
+                    });
+                },
+            });
+        });
+    });
+    container.querySelector('#btn-calc-comm')?.addEventListener('click', async () => {
+        try {
+            const comm = await apiRequest('POST', `/api/bookings/${bookingId}/commissions/calculate`, {});
+            showToast(`Comissão calculada: ${formatMoney(comm.commission_cents)} (${comm.status})`, 'success');
+            await draw();
+        }
+        catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao calcular comissão', 'error');
+        }
+    });
+    container.querySelector('#btn-cancel-bk')?.addEventListener('click', () => {
+        openModal({
+            title: `Cancelar Reserva ${b.code} (Multa & Crédito)`,
+            bodyHtml: `
+          <form id="form-cancel-bk" class="form-grid">
+            <div class="field" style="grid-column:1/-1"><label>Motivo do Cancelamento</label><input class="input" name="reason" required /></div>
+            <div class="field"><label>Destino do Saldo Recuperável</label>
+              <select class="input" name="refund_mode">
+                <option value="credito">Crédito na Carteira do Cliente</option>
+                <option value="reembolso">Reembolso Financeiro</option>
+              </select>
+            </div>
+            <div class="field"><label>Sobrescrever Multa R$ (opcional)</label><input class="input" name="override_penalty" placeholder="Deixe vazio p/ política automática" /></div>
+          </form>
+        `,
+            footerHtml: `<button class="btn" type="button" id="m-c">Voltar</button><button class="btn btn-danger" type="submit" form="form-cancel-bk">Executar Cancelamento</button>`,
+            onMount(box) {
+                box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
+                box.querySelector('#form-cancel-bk')?.addEventListener('submit', async (ev) => {
+                    ev.preventDefault();
+                    const fd = new FormData(ev.currentTarget);
+                    const ovRaw = String(fd.get('override_penalty') ?? '').trim();
+                    try {
+                        await apiRequest('POST', `/api/bookings/${bookingId}/cancel`, {
+                            reason: String(fd.get('reason')),
+                            refund_mode: String(fd.get('refund_mode')),
+                            override_penalty_cents: ovRaw ? parseMoneyToCents(ovRaw) : undefined,
+                        });
+                        closeOverlay();
+                        showToast('Reserva cancelada conforme política', 'info');
+                        await draw();
+                    }
+                    catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Erro ao cancelar', 'error');
+                    }
+                });
+            },
+        });
+    });
 }
