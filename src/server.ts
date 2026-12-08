@@ -66,10 +66,14 @@ function gracefulShutdown(signal: string, exitCode = 0): void {
   input.close();
   process.stdin.pause();
   console.log(`Recebido ${signal}, encerrando VoyageCore...`);
-  const forceTimer = setTimeout(() => server.closeAllConnections(), desktopMode ? 2000 : 5000);
-  forceTimer.unref();
+  const deadline = Promise.withResolvers<void>();
+  const forceTimer = setTimeout(() => {
+    server.closeAllConnections();
+    deadline.resolve();
+  }, desktopMode ? 2000 : 5000);
 
-  server.close(() => {
+  server.close(async () => {
+    await Promise.race([app.webhooks.flush(), deadline.promise]);
     clearTimeout(forceTimer);
     app.close();
     process.exit(exitCode);

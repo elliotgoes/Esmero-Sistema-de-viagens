@@ -13,14 +13,33 @@ import { todayIso } from '../src/validators.ts';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const release = path.join(root, 'release', 'VoyageCore-win-x64');
 
-test('startup real, primeiro acesso atômico e rotas de operação com base vazia', async () => {
+test('startup real, primeiro acesso atômico, rotas de operação e encerramento com entrega pendente', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'voyagecore-clean-test-'));
   const dbPath = path.join(folder, 'voyage.db');
   const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', DB_PATH: dbPath };
   for (const key of ['NODE_ENV', 'NODE_OPTIONS', 'VOYAGE_ALLOW_DEMO_SEED', 'VOYAGE_DESKTOP_MODE', 'VOYAGE_DESKTOP_DEMO',
     'VOYAGE_JWT_SECRET', 'VOYAGE_ENC_KEY', 'VOYAGE_SECRETS_FILE', 'VOYAGE_BOOTSTRAP_ADMIN_NAME',
     'VOYAGE_BOOTSTRAP_ADMIN_EMAIL', 'VOYAGE_BOOTSTRAP_ADMIN_PASSWORD']) delete (env as NodeJS.ProcessEnv)[key];
-  const child = spawn(process.execPath, [path.join(root, 'src', 'server.ts')], { cwd: folder, env, windowsHide: true });
+  const webhooksModule = new URL('../src/modules/webhooks.service.ts', import.meta.url).href;
+  const preload = `
+    import { WebhooksService } from ${JSON.stringify(webhooksModule)};
+    const response = Promise.withResolvers();
+    const createWebhook = WebhooksService.prototype.createWebhook;
+    const flush = WebhooksService.prototype.flush;
+    WebhooksService.prototype.createWebhook = function (...args) {
+      const hook = createWebhook.apply(this, args);
+      this.setTransport(() => response.promise);
+      this.triggerEvent('webhook.test', { origin: 'shutdown-test' });
+      return hook;
+    };
+    WebhooksService.prototype.flush = function () {
+      response.resolve({ ok: true, status: 202 });
+      return flush.call(this);
+    };
+  `;
+  const testTransport = 'data:text/javascript;base64,' + Buffer.from(preload).toString('base64');
+  const child = spawn(process.execPath, ['--import', testTransport, path.join(root, 'src', 'server.ts')],
+    { cwd: folder, env, windowsHide: true });
   child.stdin.on('error', () => {});
   const closed = new Promise<number | null>((resolve) => child.on('close', resolve));
   const lines: string[] = [];
@@ -131,6 +150,19 @@ test('startup real, primeiro acesso atômico e rotas de operação com base vazi
         assert.ok(JSON.parse(content));
       }
       assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+
+      const hook = await request('/api/webhooks', {
+        name: 'Entrega pendente', url: 'https://webhook.example.test/viagens', events: ['webhook.test'],
+      }, token);
+      assert.equal(hook.status, 201);
+      const delivery = db.prepare('SELECT status, attempt_count, http_status FROM webhook_deliveries');
+      assert.equal(delivery.get()?.attempt_count, 0);
+      child.stdin.end('exit\n');
+      assert.equal(await Promise.race([closed, sleep(6500, 'timeout', { ref: false })]), 0);
+      const saved = delivery.get();
+      assert.equal(saved?.status, 'sucesso');
+      assert.equal(saved?.attempt_count, 1);
+      assert.equal(saved?.http_status, 202);
     } finally { db.close(); }
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.stdin.end('exit\n');
