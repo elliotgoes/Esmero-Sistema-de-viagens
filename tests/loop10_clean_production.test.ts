@@ -24,7 +24,13 @@ test('startup real, primeiro acesso atômico e rotas de operação com base vazi
   child.stdin.on('error', () => {});
   const closed = new Promise<number | null>((resolve) => child.on('close', resolve));
   const lines: string[] = [];
-  for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', (line) => lines.push(line));
+  const failureLog = Promise.withResolvers<string>();
+  for (const stream of [child.stdout, child.stderr]) {
+    createInterface({ input: stream }).on('line', (line) => {
+      lines.push(line);
+      if (stream === child.stderr && line.includes('"event":"http_internal_error"')) failureLog.resolve(line);
+    });
+  }
   try {
     let ready: string | undefined;
     for (let attempt = 0; attempt < 150 && child.exitCode === null && !ready; attempt++) {
@@ -69,7 +75,27 @@ test('startup real, primeiro acesso atômico e rotas de operação com base vazi
       db.exec(`CREATE TRIGGER test_fail_agency BEFORE UPDATE ON agency_settings
         BEGIN SELECT RAISE(ABORT, 'Falha simulada de gravação'); END`);
       try {
-        assert.equal((await request('/api/auth/setup', { ...credentials, agency })).status, 500);
+        const response = await request('/api/auth/setup?origem=teste', { ...credentials, agency });
+        assert.equal(response.status, 500);
+        assert.deepEqual(await response.json(), {
+          ok: false, error: { code: 'INTERNAL_ERROR', message: 'Erro interno inesperado' },
+        });
+        const requestId = response.headers.get('x-request-id');
+        assert.ok(requestId);
+        assert.match(requestId, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+        const line = await Promise.race([failureLog.promise, sleep(2000, undefined, { ref: false })]);
+        assert.ok(line, 'Evento da resposta HTTP 500 ausente no stderr');
+        const { timestamp, ...event } = JSON.parse(line) as Record<string, unknown>;
+        assert.ok(typeof timestamp === 'string');
+        assert.equal(new Date(timestamp).toISOString(), timestamp);
+        assert.deepEqual(event, {
+          level: 'error',
+          event: 'http_internal_error',
+          status: 500,
+          request_id: requestId,
+          method: 'POST',
+          route: '/api/auth/setup',
+        });
       } finally {
         db.exec('DROP TRIGGER test_fail_agency');
       }

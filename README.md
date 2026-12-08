@@ -277,5 +277,6 @@ As listagens exibem números mascarados por padrão. A consulta com `?unmask=tru
 | Porta ocupada | Altere `PORT` no ambiente em uso. Confira se o endereço do navegador corresponde à nova porta. |
 | Variáveis do arquivo ignoradas | Inicie com `node --env-file=.env src/server.ts` ou use o Compose. |
 | HTTP 401 ou 403 | Confira a sessão e as permissões do perfil para a operação. |
+| HTTP 500 | Procure o valor do cabeçalho `X-Request-Id` no evento JSON `http_internal_error`, no terminal do servidor ou em `docker compose logs voyagecore`. O evento registra horário, método e padrão da rota. |
 | Voucher indisponível | Confira o status da reserva, a expiração e a revogação do link. |
 | Falha ao revelar documentos após restauração | Confira a chave usada para gerar os registros e o caminho da base restaurada. |
