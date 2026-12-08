@@ -28,7 +28,9 @@ test('um voucher atrasado não sobrescreve a aba de conformidade', { timeout: 30
   ]);
   const voucherRequested = Promise.withResolvers<void>();
   const voucherResponse = Promise.withResolvers<Response>();
+  const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (route: string) => {
+    requests.push(route);
     if (route === '/api/bookings/17/voucher') {
       voucherRequested.resolve();
       return voucherResponse.promise;
@@ -52,10 +54,15 @@ test('um voucher atrasado não sobrescreve a aba de conformidade', { timeout: 30
     })) : [],
   };
   await renderBookingDetailPage(container as unknown as HTMLElement, 17, {} as HashRouter);
+  requests.length = 0;
   tabClicks.get('voucher')!();
   await voucherRequested.promise;
+  assert.deepEqual(requests.splice(0).sort(), [
+    '/api/bookings/17', '/api/bookings/17/readiness', '/api/bookings/17/voucher',
+  ]);
   tabClicks.get('readiness')!();
   await readinessRendered.promise;
+  assert.deepEqual(requests.sort(), ['/api/bookings/17', '/api/bookings/17/readiness']);
   voucherResponse.resolve(Response.json({ ok: true, data: {
     voucher_number: 'VOUCHER-17',
     agency: { brand: 'Agência Exemplo' },

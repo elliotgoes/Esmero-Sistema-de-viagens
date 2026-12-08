@@ -136,10 +136,16 @@ export async function renderBookingDetailPage(
     const tab = activeTab;
     const [b, rooming, readiness, dre, allTravelers] = await Promise.all([
       apiRequest<BookingDetail>('GET', `/api/bookings/${bookingId}`),
-      apiRequest<VoucherResult['rooming']>('GET', `/api/bookings/${bookingId}/rooms`),
+      tab === 'ops'
+        ? apiRequest<VoucherResult['rooming']>('GET', `/api/bookings/${bookingId}/rooms`)
+        : { rooms: [], unassigned_travelers: [] },
       apiRequest<ReadinessResult>('GET', `/api/bookings/${bookingId}/readiness`),
-      canPayOrCancel ? apiRequest<Record<string, unknown>>('GET', `/api/bookings/${bookingId}/dre`) : Promise.resolve({} as Record<string, unknown>),
-      apiRequest<Array<{ id: number; customer_id: number | null; full_name: string; category: string }>>('GET', '/api/travelers'),
+      tab === 'finance' && canPayOrCancel
+        ? apiRequest<Record<string, unknown>>('GET', `/api/bookings/${bookingId}/dre`)
+        : {},
+      tab === 'ops'
+        ? apiRequest<Array<{ id: number; customer_id: number | null; full_name: string; category: string }>>('GET', '/api/travelers')
+        : [],
     ]);
     if (drawId !== latestDraw) return;
 

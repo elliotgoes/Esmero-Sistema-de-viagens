@@ -102,10 +102,16 @@ export async function renderBookingDetailPage(container, bookingId, router) {
         const tab = activeTab;
         const [b, rooming, readiness, dre, allTravelers] = await Promise.all([
             apiRequest('GET', `/api/bookings/${bookingId}`),
-            apiRequest('GET', `/api/bookings/${bookingId}/rooms`),
+            tab === 'ops'
+                ? apiRequest('GET', `/api/bookings/${bookingId}/rooms`)
+                : { rooms: [], unassigned_travelers: [] },
             apiRequest('GET', `/api/bookings/${bookingId}/readiness`),
-            canPayOrCancel ? apiRequest('GET', `/api/bookings/${bookingId}/dre`) : Promise.resolve({}),
-            apiRequest('GET', '/api/travelers'),
+            tab === 'finance' && canPayOrCancel
+                ? apiRequest('GET', `/api/bookings/${bookingId}/dre`)
+                : {},
+            tab === 'ops'
+                ? apiRequest('GET', '/api/travelers')
+                : [],
         ]);
         if (drawId !== latestDraw)
             return;
