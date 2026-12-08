@@ -91,12 +91,15 @@ export async function renderBookingsListPage(container, router) {
 }
 export async function renderBookingDetailPage(container, bookingId, router) {
     let activeTab = 'ops';
+    let latestDraw = 0;
     const canPnr = hasAnyRole(['admin', 'gerente', 'operacional']);
     const canStatus = hasAnyRole(['admin', 'gerente', 'operacional', 'consultor']);
     const canAssignTraveler = hasAnyRole(['admin', 'gerente', 'consultor', 'operacional']);
     const canFinance = hasAnyRole(['admin', 'gerente', 'financeiro', 'consultor']);
     const canPayOrCancel = hasAnyRole(['admin', 'gerente', 'financeiro']);
     const draw = async () => {
+        const drawId = ++latestDraw;
+        const tab = activeTab;
         const [b, rooming, readiness, dre, allTravelers] = await Promise.all([
             apiRequest('GET', `/api/bookings/${bookingId}`),
             apiRequest('GET', `/api/bookings/${bookingId}/rooms`),
@@ -104,6 +107,8 @@ export async function renderBookingDetailPage(container, bookingId, router) {
             canPayOrCancel ? apiRequest('GET', `/api/bookings/${bookingId}/dre`) : Promise.resolve({}),
             apiRequest('GET', '/api/travelers'),
         ]);
+        if (drawId !== latestDraw)
+            return;
         const nextSt = nextBookingStatus(b.status);
         const currentIdx = BOOKING_FLOW.indexOf(b.status);
         const stepperHtml = b.status === 'cancelada'
@@ -115,7 +120,7 @@ export async function renderBookingDetailPage(container, bookingId, router) {
             }).join('')}
           </div>`;
         let tabBodyHtml;
-        switch (activeTab) {
+        switch (tab) {
             case 'ops':
                 tabBodyHtml = renderBookingOperations(b, rooming, canPnr, canAssignTraveler);
                 break;
@@ -135,6 +140,8 @@ export async function renderBookingDetailPage(container, bookingId, router) {
                 tabBodyHtml = await renderBookingCare(bookingId, b, canAssignTraveler);
                 break;
         }
+        if (drawId !== latestDraw)
+            return;
         container.innerHTML = `
       <div class="toolbar no-print">
         <button type="button" class="btn" id="btn-back-bk">← Reservas</button>
@@ -171,12 +178,12 @@ export async function renderBookingDetailPage(container, bookingId, router) {
       </div>
 
       <div class="tabs no-print">
-        <button class="tab-btn ${activeTab === 'ops' ? 'active' : ''}" data-bk-tab="ops">Operação, PNR & Rooming</button>
-        <button class="tab-btn ${activeTab === 'readiness' ? 'active' : ''}" data-bk-tab="readiness">Conformidade Pré-Embarque</button>
-        <button class="tab-btn ${activeTab === 'voucher' ? 'active' : ''}" data-bk-tab="voucher">Voucher / Dossiê</button>
-        <button class="tab-btn ${activeTab === 'finance' ? 'active' : ''}" data-bk-tab="finance">Financeiro, DRE & Cancelamento</button>
-        <button class="tab-btn ${activeTab === 'postsale' ? 'active' : ''}" data-bk-tab="postsale">Ocorrências & NPS</button>
-        <button class="tab-btn ${activeTab === 'care' ? 'active' : ''}" data-bk-tab="care">Seguros, Notas & Reembolsos</button>
+        <button class="tab-btn ${tab === 'ops' ? 'active' : ''}" data-bk-tab="ops">Operação, PNR & Rooming</button>
+        <button class="tab-btn ${tab === 'readiness' ? 'active' : ''}" data-bk-tab="readiness">Conformidade Pré-Embarque</button>
+        <button class="tab-btn ${tab === 'voucher' ? 'active' : ''}" data-bk-tab="voucher">Voucher / Dossiê</button>
+        <button class="tab-btn ${tab === 'finance' ? 'active' : ''}" data-bk-tab="finance">Financeiro, DRE & Cancelamento</button>
+        <button class="tab-btn ${tab === 'postsale' ? 'active' : ''}" data-bk-tab="postsale">Ocorrências & NPS</button>
+        <button class="tab-btn ${tab === 'care' ? 'active' : ''}" data-bk-tab="care">Seguros, Notas & Reembolsos</button>
       </div>
 
       ${tabBodyHtml}
@@ -205,7 +212,12 @@ export async function renderBookingDetailPage(container, bookingId, router) {
         container.querySelectorAll('[data-bk-tab]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 activeTab = btn.dataset.bkTab;
-                void draw();
+                const refresh = draw();
+                const drawId = latestDraw;
+                void refresh.catch((err) => {
+                    if (drawId === latestDraw)
+                        showToast(err instanceof Error ? err.message : 'Erro ao carregar a aba', 'error');
+                });
             });
         });
         container.querySelector('#btn-next-st')?.addEventListener('click', async () => {
