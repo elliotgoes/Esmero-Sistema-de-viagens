@@ -44,6 +44,7 @@ node --env-file=.env src/server.ts
 | `NODE_ENV` | Padrão `production`, com validação da chave de sessão. |
 | `VOYAGE_JWT_SECRET` | Assina as sessões. Produção exige pelo menos 24 caracteres. Em loopback, o servidor gera e guarda uma chave local na ausência dessa configuração. |
 | `VOYAGE_ENC_KEY` | Protege documentos e dados de fidelidade. O servidor gera uma chave independente ao criar o arquivo local de chaves. Com JWT configurado e sem chave de criptografia, a chave deriva do JWT. |
+| `VOYAGE_SECRETS_FILE` | Caminho opcional do arquivo de chaves para execução direta com Node. Quando definido, a chave de sessão vem do arquivo e a de criptografia também, se `VOYAGE_ENC_KEY` estiver vazia. Preserve esse arquivo junto ao backup do banco. |
 | `ALLOWED_ORIGINS` | Origens CORS separadas por vírgula. Vazia, não habilita acesso entre origens. |
 | `VOYAGE_ALLOW_DEMO_SEED` | Padrão `false`. Use `true` apenas em uma instância de desenvolvimento com base separada. O executável desativa essa opção. |
 | `VOYAGE_DEMO_PASSWORD` | Senha exclusiva para as contas de exemplo, exigida na primeira carga de uma base vazia. Use pelo menos dez caracteres, uma maiúscula, uma minúscula e um número. |
@@ -70,7 +71,7 @@ O [Dockerfile](Dockerfile) compila a interface na imagem. O [Compose](docker-com
 
 ## Executável Windows com UI (`npm run build:exe`)
 
-No Windows x64, execute `npm run build:exe` com Node.js 24 x64 e as ferramentas de desenvolvimento instaladas. O script usa o compilador C# do .NET Framework, recompila a interface e gera a pasta portátil. [VoyageCore.exe](release/VoyageCore-win-x64/VoyageCore.exe)
+No Windows x64, execute `npm run build:exe` com Node.js 24 x64 e as ferramentas de desenvolvimento instaladas. O script usa o compilador C# do .NET Framework, recompila a interface e gera o executável em `release/VoyageCore-win-x64/VoyageCore.exe`. Se o script não encontrar o compilador, defina `CSC_PATH` no ambiente com o caminho completo de `csc.exe`.
 
 1. Extraia a pasta inteira em um local gravável e abra `VoyageCore.exe`. O pacote inclui o Node.
 2. Complete o primeiro acesso na janela do sistema. Edge ou Chrome abrem a interface em modo aplicativo. Sem os dois, o VoyageCore usa o navegador padrão. O servidor local tenta a porta `3333` e escolhe outra se estiver ocupada.
@@ -92,7 +93,7 @@ npm test
 
 No Windows x64, use `npm run build:exe` no lugar de `npm run build:web`. Ele também compila a interface e prepara o executável e o Node portátil usados nos testes.
 
-O GitHub Actions executa essas etapas em Linux e Windows em cada pull request e push para `main`. A verificação compara os arquivos compilados com os publicados em `public/dist`. O job Linux também sobe o Docker Compose com chaves temporárias e verifica a saúde da API, o primeiro acesso e os arquivos da interface. [Workflow de verificação](.github/workflows/ci.yml)
+O GitHub Actions executa essas etapas em Linux e Windows em cada pull request e push para `main`. A interface é recompilada do zero e a CI confere se `public/dist` contém todos os arquivos gerados e se o conteúdo está atualizado. O job Linux também executa `npm audit --audit-level=high` e sobe o Docker Compose com chaves temporárias para verificar a saúde da API, o primeiro acesso e os arquivos da interface. O Dependabot verifica versões novas de pacotes npm e GitHub Actions semanalmente. [Workflow de verificação](.github/workflows/ci.yml) · [Configuração do Dependabot](.github/dependabot.yml)
 
 Use `npm run cli` para ensaiar o fluxo de viagem em memória e `npm run db:verify` para conferir a integridade do SQLite.
 
