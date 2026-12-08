@@ -26,7 +26,10 @@ jobs:
           node-version-file: package.json
           cache: npm
       - name: Instalar dependências do lockfile
-        run: npm ci
+        run: npm ci --no-audit
+      - name: Auditar dependências npm
+        if: runner.os == 'Linux'
+        run: npm audit --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Verificar tipos
