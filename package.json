@@ -1,7 +1,7 @@
 {
   "name": "voyagecore",
   "version": "1.0.0",
-  "description": "Sistema funcional completo (backend, motor de regras, SQLite e API REST) para agências de viagem",
+  "description": "Sistema de gestão para pequenas agências de viagens com cotações, reservas, controle financeiro e portal do viajante.",
   "type": "module",
   "private": true,
   "engines": {

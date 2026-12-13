@@ -155,9 +155,9 @@ function runDemo(): void {
     const dre = app.finance.getBookingDre(Number(booking.id));
     const kpis = app.operations.getExecutiveKpis();
 
-    console.log('=== ESMERO SYSTEM DEMO ===');
+    console.log('=== VoyageCore | Demonstração de uma reserva ===');
     console.log('Reserva:', booking.code, '| Status:', voucher.booking);
-    console.log('Readiness:', readiness.ready, '| Blockers:', readiness.blockers);
+    console.log('Pronta para embarque:', readiness.ready, '| Bloqueios:', readiness.blockers);
     console.log('Comissão:', commission);
     console.log('DRE:', dre);
     console.log('KPIs:', kpis.bookings);

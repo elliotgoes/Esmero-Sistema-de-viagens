@@ -241,7 +241,7 @@ export function buildOpenApiSpec(routes: readonly OpenApiRouteInput[]): Record<s
     info: {
       title: 'VoyageCore API',
       version: '1.0.0',
-      description: 'API REST operacional, comercial, financeira e portal público para agências de viagem.',
+      description: 'API REST do VoyageCore para gerenciar clientes, cotações, reservas e pagamentos, além de integrar o portal do viajante.',
     },
     servers: [{ url: '/' }],
     tags: TAGS.map(({ name }) => ({ name })),
