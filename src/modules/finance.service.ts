@@ -636,10 +636,11 @@ export class FinanceService {
         ? assertNonNegativeInt(input.override_penalty_cents, 'override_penalty_cents')
         : Math.round(totalSell * (penaltyRatePct / 100));
 
-    const retained = Math.min(totalPaid, penaltyCents);
     const settledRefunds = Number(booking.refund_amount_cents ?? 0) + Number(booking.credit_issued_cents ?? 0);
-    const committedRefunds = settledRefunds + this.pendingRefunds(Number(booking.id));
-    const recoverable = this.refundableBalance(booking, retained) - this.pendingRefunds(Number(booking.id));
+    const retained = Math.max(0, Math.min(totalPaid - settledRefunds, penaltyCents));
+    const pending = this.pendingRefunds(Number(booking.id));
+    const committedRefunds = settledRefunds + pending;
+    const recoverable = this.refundableBalance(booking, retained) - pending;
     const commission = this.db.prepare('SELECT status, commission_cents FROM commissions WHERE booking_id = ?').get(Number(booking.id));
     return {
       as_of_date: asOf,
@@ -692,29 +693,33 @@ export class FinanceService {
       override_penalty_cents?: number;
       expected_paid_cents?: number;
       expected_penalty_cents?: number;
+      expected_retained_cents?: number;
+      expected_refundable_cents?: number;
+      expected_commission_cancelled_cents?: number;
     },
   ): Record<string, unknown> {
     assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.FINANCEIRO]);
-    const booking = this.bookings.getBookingById(bookingId);
-    const terms = this.cancellationTerms(booking, input);
     const reason = assertNonEmpty(input.reason, 'reason');
     if (reason.length < 5) throw new ValidationError('Explique o motivo em pelo menos cinco caracteres.');
     if (input.refund_mode !== 'credito' && input.refund_mode !== 'reembolso') {
       throw new ValidationError("refund_mode deve ser 'credito' ou 'reembolso'");
     }
-    const { days_before_departure: daysBefore, penalty_cents: penaltyCents, refundable_cents: recoverable } = terms;
-    if ((input.expected_paid_cents !== undefined && input.expected_paid_cents !== terms.total_paid_cents) ||
-        (input.expected_penalty_cents !== undefined && input.expected_penalty_cents !== penaltyCents)) {
-      throw new ConflictError('Os valores mudaram. Abra novamente a prévia do cancelamento.');
-    }
-    const creditIssued = input.refund_mode === 'credito' ? recoverable : 0;
-    const refundAmount = input.refund_mode === 'reembolso' ? recoverable : 0;
-
-    runInImmediateTransaction(this.db, () => {
-      const liveTerms = this.cancellationTerms(this.bookings.getBookingById(bookingId), input);
-      if (liveTerms.refundable_cents !== recoverable) {
-        throw new ConflictError('O saldo mudou. Abra novamente a prévia do cancelamento.');
+    const { booking, terms, creditIssued, refundAmount } = runInImmediateTransaction(this.db, () => {
+      const booking = this.bookings.getBookingById(bookingId);
+      const terms = this.cancellationTerms(booking, input);
+      const { days_before_departure: daysBefore, penalty_cents: penaltyCents, refundable_cents: recoverable } = terms;
+      const differs = (expected: number | undefined, actual: number) => expected !== undefined && expected !== actual;
+      if (
+        differs(input.expected_paid_cents, terms.total_paid_cents) ||
+        differs(input.expected_penalty_cents, penaltyCents) ||
+        differs(input.expected_retained_cents, terms.retained_from_paid_cents) ||
+        differs(input.expected_refundable_cents, recoverable) ||
+        differs(input.expected_commission_cancelled_cents, terms.commission_cancelled_cents)
+      ) {
+        throw new ConflictError('Os valores mudaram. Abra novamente a prévia do cancelamento.');
       }
+      const creditIssued = input.refund_mode === 'credito' ? recoverable : 0;
+      const refundAmount = input.refund_mode === 'reembolso' ? recoverable : 0;
       const now = nowIso();
       const changed = this.db
         .prepare(
@@ -754,12 +759,10 @@ export class FinanceService {
           .run(creditIssued, Number(booking.customer_id));
       }
 
-      if (booking.package_id !== null && booking.package_id !== undefined) {
-        const allocatedTravelers = (booking.travelers as Record<string, unknown>[]).length;
-        const seatsToRelease = Math.max(Number(booking.reserved_seats ?? 0), allocatedTravelers);
-        if (seatsToRelease > 0) {
-          this.catalog.releasePackageSeats(Number(booking.package_id), seatsToRelease);
-        }
+      // A lista de passageiros pode exceder as vagas contratadas em reservas antigas.
+      const seatsToRelease = Number(booking.reserved_seats ?? 0);
+      if (booking.package_id != null && seatsToRelease > 0) {
+        this.catalog.releasePackageSeats(Number(booking.package_id), seatsToRelease);
       }
 
       recordAudit(this.db, {
@@ -775,6 +778,7 @@ export class FinanceService {
           reason,
         },
       });
+      return { booking, terms, creditIssued, refundAmount };
     });
 
     this.webhooks.triggerEvent('booking.cancelled', {
@@ -782,7 +786,7 @@ export class FinanceService {
       booking_code: booking.code,
       customer_id: booking.customer_id,
       reason,
-      penalty_cents: penaltyCents,
+      penalty_cents: terms.penalty_cents,
       credit_issued_cents: creditIssued,
       refund_amount_cents: refundAmount,
     });

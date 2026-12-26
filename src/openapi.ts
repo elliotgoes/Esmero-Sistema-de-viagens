@@ -163,6 +163,16 @@ const FINANCE_BODIES: Record<string, { required: string[]; properties: object }>
     status: { enum: ['confirmada', 'emitida', 'em_viagem', 'concluida'] },
     override_reason: { type: 'string', description: 'Motivo ao forçar embarque com bloqueio. Apenas Admin e Gerente.' },
   } },
+  '/api/bookings/:id/cancel': { required: ['reason', 'refund_mode'], properties: {
+    reason: { type: 'string', minLength: 5 }, refund_mode: { enum: ['credito', 'reembolso'] },
+    as_of_date: { type: 'string', format: 'date' },
+    override_penalty_cents: { type: 'integer', minimum: 0 },
+    expected_paid_cents: { type: 'integer', minimum: 0 },
+    expected_penalty_cents: { type: 'integer', minimum: 0 },
+    expected_retained_cents: { type: 'integer', minimum: 0 },
+    expected_refundable_cents: { type: 'integer', minimum: 0 },
+    expected_commission_cancelled_cents: { type: 'integer', minimum: 0 },
+  } },
   '/api/bookings/:id/insurances': {
     required: ['insurer_name', 'plan_name', 'policy_number', 'coverage_start', 'coverage_end'],
     properties: insuranceProperties,
@@ -232,7 +242,8 @@ export function buildOpenApiSpec(routes: readonly OpenApiRouteInput[]): Record<s
       };
       Object.assign(operation.responses as object, {
         '400': { description: 'Dados inválidos ou valor incompatível com o saldo em aberto' },
-        '409': { description: 'Lançamento já tratado' },
+        '409': { description: r.pattern === '/api/bookings/:id/cancel'
+          ? 'Reserva já encerrada ou valores da prévia desatualizados' : 'Lançamento já tratado' },
       });
     }
     if (r.pattern === '/api/auth/setup') {

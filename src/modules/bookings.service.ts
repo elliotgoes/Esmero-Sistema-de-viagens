@@ -56,6 +56,12 @@ const ALLOWED_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
   [BookingStatuses.CANCELADA]: [],
 };
 
+const VOUCHER_STATUSES = new Set<string>([
+  BookingStatuses.CONFIRMADA,
+  BookingStatuses.EMITIDA,
+  BookingStatuses.EM_VIAGEM,
+  BookingStatuses.CONCLUIDA,
+]);
 const VALID_ITEM_STATUSES = new Set<string>(Object.values(BookingItemStatuses));
 const VALID_ROOM_TYPES = new Set<string>(Object.values(RoomTypes));
 const ROOM_CAPACITY: Record<RoomType, number> = {
@@ -261,7 +267,8 @@ export class BookingsService {
       )
       .all(id) as Record<string, unknown>[];
 
-    const activeShareLink = getActiveShareLink(this.db, 'booking', id);
+    const activeShareLink = VOUCHER_STATUSES.has(String(booking.status))
+      ? getActiveShareLink(this.db, 'booking', id) : null;
 
     return { ...booking, items, travelers, itinerary, receivables, payables, active_share_link: activeShareLink };
   }
@@ -401,11 +408,12 @@ export class BookingsService {
         throw new ConflictError(`Reserva '${booking.status}' não aceita alteração de passageiros`);
       }
       this.crm.getTravelerById(input.traveler_id);
-      const existing = this.db
-        .prepare('SELECT id FROM booking_travelers WHERE booking_id = ? AND traveler_id = ?')
-        .get(bookingId, input.traveler_id);
-      if (existing) {
+      const travelers = booking.travelers as Record<string, unknown>[];
+      if (travelers.some((tr) => tr.traveler_id === input.traveler_id)) {
         throw new ConflictError(`Passageiro ${input.traveler_id} já alocado nesta reserva`);
+      }
+      if (booking.package_id != null && travelers.length >= Number(booking.reserved_seats)) {
+        throw new ConflictError('Todas as vagas desta reserva de pacote já estão ocupadas.');
       }
       const label = input.room_label?.trim() || null;
       const type = this.validateRoom(bookingId, input.traveler_id, label, input.room_type ?? null);
@@ -768,13 +776,7 @@ export class BookingsService {
   generateVoucher(ctx: RequestContext, bookingId: number): Record<string, unknown> {
     assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.CONSULTOR, Roles.OPERACIONAL]);
     const booking = this.getBookingById(bookingId);
-    const eligibleStatuses = new Set<string>([
-      BookingStatuses.CONFIRMADA,
-      BookingStatuses.EMITIDA,
-      BookingStatuses.EM_VIAGEM,
-      BookingStatuses.CONCLUIDA,
-    ]);
-    if (!eligibleStatuses.has(String(booking.status))) {
+    if (!VOUCHER_STATUSES.has(String(booking.status))) {
       throw new ConflictError(
         `Voucher só pode ser emitido a partir de reserva 'confirmada' (atual: '${booking.status}')`,
       );
@@ -832,8 +834,8 @@ export class BookingsService {
   ): ShareLinkRecord {
     assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.CONSULTOR, Roles.OPERACIONAL]);
     const booking = this.getBookingById(bookingId);
-    if (booking.status === BookingStatuses.CANCELADA) {
-      throw new ConflictError('Reserva cancelada não pode gerar link de voucher');
+    if (!VOUCHER_STATUSES.has(String(booking.status))) {
+      throw new ConflictError('O link do voucher exige uma reserva confirmada e não cancelada.');
     }
     return createOrReuseShareLink(this.db, ctx, 'booking', bookingId, expiresInDays, forceNew);
   }
@@ -842,13 +844,7 @@ export class BookingsService {
     const link = resolveShareLink(this.db, token, 'booking');
     const bookingId = link.entity_id;
     const booking = this.getBookingById(bookingId);
-    const eligibleStatuses = new Set<string>([
-      BookingStatuses.CONFIRMADA,
-      BookingStatuses.EMITIDA,
-      BookingStatuses.EM_VIAGEM,
-      BookingStatuses.CONCLUIDA,
-    ]);
-    if (!eligibleStatuses.has(String(booking.status))) {
+    if (!VOUCHER_STATUSES.has(String(booking.status))) {
       throw new ConflictError(
         `Voucher público disponível somente após confirmação da reserva (atual: '${booking.status}')`,
       );
@@ -1231,7 +1227,8 @@ export class BookingsService {
 
     const view = this.sanitizePublicBookingView(row.booking_id);
     const readiness = this.checkPreDepartureReadiness(row.booking_id);
-    const activeLink = getActiveShareLink(this.db, 'booking', row.booking_id);
+    const activeLink = VOUCHER_STATUSES.has(String(view.booking.status))
+      ? getActiveShareLink(this.db, 'booking', row.booking_id) : null;
     const { id: _internalId, ...publicBooking } = view.booking;
 
     return {
@@ -1308,13 +1305,7 @@ export class BookingsService {
   exportPublicVoucherIcal(token: string): { filename: string; ics: string } {
     const link = resolveShareLink(this.db, token, 'booking');
     const booking = this.getBookingById(link.entity_id);
-    const eligibleStatuses = new Set<string>([
-      BookingStatuses.CONFIRMADA,
-      BookingStatuses.EMITIDA,
-      BookingStatuses.EM_VIAGEM,
-      BookingStatuses.CONCLUIDA,
-    ]);
-    if (!eligibleStatuses.has(String(booking.status))) {
+    if (!VOUCHER_STATUSES.has(String(booking.status))) {
       throw new ConflictError(
         `Calendário público disponível somente após confirmação da reserva (atual: '${booking.status}')`,
       );
