@@ -1,0 +1,198 @@
+/* Design Tokens da Agência (base TeamTalk)
+ * Fonte estruturada: public/design-tokens.json
+ * Inspirado no Design System TeamTalk (paleta #FF9900 / #161D26 / #006CE0 / #F5F5F5,
+ * alvos de toque 44-48px, foco AA 3px e suporte completo a modo claro/escuro).
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Tokens TeamTalk canônicos */
+  --cor-texto: #0f141a;
+  --cor-secundaria: #545b64;
+  --cor-primaria: #ff9900;
+  --cor-primaria-hover: #ec7211;
+  --cor-sobre-primaria: #0f141a;
+  --cor-superficie: #ffffff;
+  --cor-fundo: #f5f5f5;
+  --cor-borda: #d5dbdb;
+  --cor-borda-controle: #7d8998;
+  --cor-foco: #006ce0;
+  --cor-link: #006ce0;
+  --cor-selecionada: #f2f8fd;
+
+  --cor-topo: #161d26;
+  --cor-topo-hover: #232f3e;
+  --cor-topo-borda: #424650;
+  --cor-topo-texto: #f9f9fa;
+  --cor-topo-texto-suave: #c6c6cd;
+
+  --cor-erro: #d91515;
+  --cor-erro-fundo: #fff0ef;
+  --cor-sucesso: #037f0c;
+  --cor-sucesso-fundo: #f0faf6;
+  --cor-atencao: #76520a;
+  --cor-atencao-fundo: #fff5d6;
+  --cor-informacao: #165b9b;
+  --cor-informacao-fundo: #edf5ff;
+
+  /* Chat / Conversas TeamTalk */
+  --chat-fundo: #efeae2;
+  --chat-enviada: #fff0d4;
+  --chat-recebida: #ffffff;
+  --menu-escuro-fundo: #161e2a;
+  --menu-escuro-borda: #5f6b7a;
+  --menu-escuro-divisoria: #3a4656;
+  --menu-escuro-hover: #232f3e;
+  --menu-escuro-perigo: #ff8f8f;
+
+  /* Escalas & Acessibilidade */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --espaco-1: 0.25rem;
+  --espaco-2: 0.5rem;
+  --espaco-3: 0.75rem;
+  --espaco-4: 1rem;
+  --espaco-5: 1.25rem;
+  --espaco-6: 1.5rem;
+  --espaco-8: 2rem;
+
+  --toque-minimo: 44px;
+  --toque-confortavel: 48px;
+  --foco-espessura: 3px;
+  --foco-distancia: 3px;
+  --duracao-interacao: 150ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --font-sans: "Amazon Ember", "Inter", "Helvetica Neue", Roboto, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Aliases semânticos da interface mapeados aos tokens TeamTalk */
+  --bg-page: var(--cor-fundo);
+  --bg-surface: var(--cor-superficie);
+  --bg-subtle: #fafafa;
+  --bg-hover: #eef2f6;
+  --bg-sidebar: var(--cor-topo);
+  --bg-sidebar-hover: var(--cor-topo-hover);
+  --bg-sidebar-active: var(--cor-primaria);
+
+  --border-color: var(--cor-borda);
+  --border-strong: var(--cor-borda-controle);
+
+  --text-primary: var(--cor-texto);
+  --text-secondary: var(--cor-secundaria);
+  --text-muted: #5f6771;
+  --text-inverse: var(--cor-topo-texto);
+
+  --brand-primary: var(--cor-primaria);
+  --brand-primary-hover: var(--cor-primaria-hover);
+  --brand-on-primary: var(--cor-sobre-primaria);
+  --brand-primary-soft: rgba(255, 153, 0, 0.14);
+  --brand-accent: var(--cor-link);
+  --brand-soft: var(--cor-selecionada);
+
+  --success-bg: var(--cor-sucesso-fundo);
+  --success-text: var(--cor-sucesso);
+  --warning-bg: var(--cor-atencao-fundo);
+  --warning-text: var(--cor-atencao);
+  --danger-bg: var(--cor-erro-fundo);
+  --danger-text: var(--cor-erro);
+  --info-bg: var(--cor-informacao-fundo);
+  --info-text: var(--cor-informacao);
+  --neutral-bg: #eceff2;
+  --neutral-text: #343d48;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 4px rgb(0 0 0 / 8%);
+  --shadow-md: 0 6px 18px rgb(15 20 26 / 10%);
+  --shadow-lg: 0 16px 40px rgb(15 20 26 / 18%);
+
+  --scrollbar-track: #eceff2;
+  --scrollbar-thumb: #8a95a3;
+  accent-color: var(--cor-link);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --cor-texto: #f3f6fa;
+  --cor-secundaria: #b6c0cc;
+  --cor-primaria: #ff9900;
+  --cor-primaria-hover: #ffad33;
+  --cor-sobre-primaria: #0f141a;
+  --cor-superficie: #161d26;
+  --cor-fundo: #0d131a;
+  --cor-borda: #2a3544;
+  --cor-borda-controle: #526074;
+  --cor-foco: #44b9ff;
+  --cor-link: #60b8ff;
+  --cor-selecionada: #1d2a3a;
+
+  --cor-topo: #0b1017;
+  --cor-topo-hover: #1b2431;
+  --cor-topo-borda: #2c3645;
+  --cor-topo-texto: #f9f9fa;
+  --cor-topo-texto-suave: #b6c0cc;
+
+  --cor-erro: #ff8f8f;
+  --cor-erro-fundo: #3c1517;
+  --cor-sucesso: #7ee29a;
+  --cor-sucesso-fundo: #10331e;
+  --cor-atencao: #ffd27d;
+  --cor-atencao-fundo: #3d2c0b;
+  --cor-informacao: #8ac8ff;
+  --cor-informacao-fundo: #122b49;
+
+  --chat-fundo: #0f1620;
+  --chat-enviada: #382a14;
+  --chat-recebida: #1a2330;
+
+  --bg-page: var(--cor-fundo);
+  --bg-surface: var(--cor-superficie);
+  --bg-subtle: #1c2532;
+  --bg-hover: #243040;
+  --bg-sidebar: var(--cor-topo);
+  --bg-sidebar-hover: var(--cor-topo-hover);
+
+  --border-color: var(--cor-borda);
+  --border-strong: var(--cor-borda-controle);
+
+  --text-primary: var(--cor-texto);
+  --text-secondary: var(--cor-secundaria);
+  --text-muted: #9aa7b8;
+  --text-inverse: #ffffff;
+
+  --brand-primary-soft: rgba(255, 153, 0, 0.2);
+  --brand-accent: var(--cor-link);
+  --brand-soft: var(--cor-selecionada);
+
+  --success-bg: var(--cor-sucesso-fundo);
+  --success-text: var(--cor-sucesso);
+  --warning-bg: var(--cor-atencao-fundo);
+  --warning-text: var(--cor-atencao);
+  --danger-bg: var(--cor-erro-fundo);
+  --danger-text: var(--cor-erro);
+  --info-bg: var(--cor-informacao-fundo);
+  --info-text: var(--cor-informacao);
+  --neutral-bg: #222d3b;
+  --neutral-text: #d5dde7;
+
+  --shadow-sm: 0 1px 4px rgb(0 0 0 / 35%);
+  --shadow-md: 0 8px 20px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 16px 44px rgb(0 0 0 / 65%);
+
+  --scrollbar-track: #111822;
+  --scrollbar-thumb: #536174;
+  accent-color: var(--cor-primaria);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}

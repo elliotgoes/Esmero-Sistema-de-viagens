@@ -1,0 +1,11 @@
+.git
+.tmp_refs
+node_modules
+release
+data
+**/.env
+**/.env.*
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/.agency-secrets.json

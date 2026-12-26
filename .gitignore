@@ -1,0 +1,11 @@
+﻿node_modules/
+release/
+data/
+.tmp_refs/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+.agency-secrets.json

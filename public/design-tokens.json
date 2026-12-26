@@ -1,0 +1,68 @@
+{
+  "nome": "Design System da Agência × TeamTalk",
+  "versao": "2.0.0",
+  "origem_referencia": "Os-Baianos/project-teamtalk (UI-UX/tokens/teamtalk.tokens.json)",
+  "color_scheme": "light dark",
+  "globais": {
+    "cores_claro": {
+      "--cor-texto": "#0f141a",
+      "--cor-secundaria": "#545b64",
+      "--cor-primaria": "#ff9900",
+      "--cor-primaria-hover": "#ec7211",
+      "--cor-sobre-primaria": "#0f141a",
+      "--cor-superficie": "#ffffff",
+      "--cor-fundo": "#f5f5f5",
+      "--cor-borda": "#d5dbdb",
+      "--cor-borda-controle": "#7d8998",
+      "--cor-foco": "#006ce0",
+      "--cor-link": "#006ce0",
+      "--cor-selecionada": "#f2f8fd",
+      "--cor-topo": "#161d26",
+      "--cor-topo-borda": "#424650",
+      "--cor-topo-texto": "#f9f9fa",
+      "--cor-topo-texto-suave": "#c6c6cd",
+      "--cor-erro": "#d91515",
+      "--cor-erro-fundo": "#fff0ef",
+      "--cor-sucesso": "#037f0c",
+      "--cor-sucesso-fundo": "#f0faf6",
+      "--cor-atencao": "#76520a",
+      "--cor-atencao-fundo": "#fff5d6",
+      "--cor-informacao": "#165b9b",
+      "--cor-informacao-fundo": "#edf5ff",
+      "--chat-fundo": "#efeae2",
+      "--chat-enviada": "#fff0d4",
+      "--chat-recebida": "#ffffff"
+    },
+    "cores_escuro": {
+      "--cor-texto": "#f3f6fa",
+      "--cor-secundaria": "#b6c0cc",
+      "--cor-primaria": "#ff9900",
+      "--cor-primaria-hover": "#ffad33",
+      "--cor-sobre-primaria": "#0f141a",
+      "--cor-superficie": "#161d26",
+      "--cor-fundo": "#0d131a",
+      "--cor-borda": "#2a3544",
+      "--cor-borda-controle": "#526074",
+      "--cor-foco": "#44b9ff",
+      "--cor-link": "#60b8ff",
+      "--cor-selecionada": "#1d2a3a",
+      "--cor-topo": "#0b1017",
+      "--cor-topo-borda": "#2c3645",
+      "--cor-topo-texto": "#f9f9fa",
+      "--cor-topo-texto-suave": "#b6c0cc",
+      "--chat-fundo": "#0f1620",
+      "--chat-enviada": "#382a14",
+      "--chat-recebida": "#1a2330"
+    },
+    "acessibilidade": {
+      "--foco-espessura": "3px",
+      "--foco-distancia": "3px",
+      "--toque-minimo": "44px",
+      "--toque-confortavel": "48px"
+    },
+    "tipografia": {
+      "--fonte-familia": "\"Amazon Ember\", \"Inter\", \"Helvetica Neue\", Roboto, Arial, sans-serif",
+      "--fonte-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    }
+  }
+}

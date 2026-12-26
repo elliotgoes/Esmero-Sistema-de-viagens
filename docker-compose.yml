@@ -1,0 +1,28 @@
+services:
+  agencia:
+    build: .
+    container_name: agencia-app
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3333}:3333"
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3333
+      DB_PATH: /app/data/agency.db
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-}
+      APP_ENC_KEY: ${APP_ENC_KEY:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      APP_ALLOW_DEMO_SEED: ${APP_ALLOW_DEMO_SEED:-false}
+      APP_DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-}
+      APP_BOOTSTRAP_ADMIN_NAME: ${APP_BOOTSTRAP_ADMIN_NAME:-}
+      APP_BOOTSTRAP_ADMIN_EMAIL: ${APP_BOOTSTRAP_ADMIN_EMAIL:-}
+      APP_BOOTSTRAP_ADMIN_PASSWORD: ${APP_BOOTSTRAP_ADMIN_PASSWORD:-}
+      MAX_BACKUPS: ${MAX_BACKUPS:-10}
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3333/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
