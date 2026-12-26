@@ -61,7 +61,7 @@ describe('Web SPA Static Server, Path Traversal Security & Seed Idempotente (F0�
       const home = await invokeRaw(handler, 'GET', '/');
       assert.equal(home.status, 200);
       assert.ok(String(home.headers['Content-Type']).includes('text/html'));
-      assert.ok(home.text.includes('<title>Painel da Agência</title>'));
+      assert.ok(home.text.includes('<title>Esmero — Sistema de Viagens</title>'));
       assert.ok(home.text.includes('/dist/main.js'));
 
       const mainJs = await invokeRaw(handler, 'GET', '/dist/main.js');

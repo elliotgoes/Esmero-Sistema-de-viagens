@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("Painel da Agência")]
-[assembly: System.Reflection.AssemblyProduct("Painel da Agência")]
+[assembly: System.Reflection.AssemblyTitle("Esmero — Sistema de Viagens")]
+[assembly: System.Reflection.AssemblyProduct("Esmero — Sistema de Viagens")]
 
 internal static class Program
 {
@@ -55,7 +55,7 @@ internal static class Program
 
 internal sealed class LauncherContext : ApplicationContext
 {
-    private const string Name = "Painel da Agência";
+    private const string Name = "Esmero — Sistema de Viagens";
     private readonly string root = AppDomain.CurrentDomain.BaseDirectory;
     private readonly EventWaitHandle activation;
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -86,7 +86,7 @@ internal sealed class LauncherContext : ApplicationContext
         this.activation = activation;
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         menu = new ContextMenuStrip();
-        open = new ToolStripMenuItem("Abrir Painel da Agência", null, delegate { OpenApp(); }) { Enabled = false };
+        open = new ToolStripMenuItem("Abrir Esmero — Sistema de Viagens", null, delegate { OpenApp(); }) { Enabled = false };
         backup = new ToolStripMenuItem("Fazer Backup", null, async delegate { await BackupAsync(); }) { Enabled = false };
         menu.Items.AddRange(new ToolStripItem[] {
             open, backup, new ToolStripMenuItem("Abrir Pasta de Dados", null, delegate { OpenDataDirectory(); }),

@@ -323,7 +323,7 @@ describe('TeamTalk Evolution (Chat, Inbox Linear, PDF, Enquetes, Grupos, Reset, 
     assert.equal(manifest.status, 200);
     assert.match(manifest.headers.get('content-type') ?? '', /manifest\+json/);
     const manifestJson = (await manifest.json()) as { short_name: string; theme_color: string };
-    assert.equal(manifestJson.short_name, 'Agência');
+    assert.equal(manifestJson.short_name, 'Esmero');
     assert.equal(manifestJson.theme_color, '#161d26');
 
     const sw = await fetch(`${base}/sw.js`);

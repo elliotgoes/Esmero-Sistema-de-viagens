@@ -1,4 +1,4 @@
-# Regras de Engenharia e Design — Painel da Agência × TeamTalk
+# Regras de Engenharia e Design — Esmero × TeamTalk
 
 Guia de referência para pessoas e agentes de IA que trabalham neste repositório.
 

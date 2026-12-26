@@ -265,7 +265,7 @@ async function signOut(): Promise<void> {
     mountedUserId = null;
     clearSession();
     closeOverlay();
-    document.title = 'Painel da Agência';
+    document.title = 'Esmero — Sistema de Viagens';
     router.navigate('/login');
   }
 }
@@ -275,7 +275,7 @@ function renderShell(activePath: string, title: string, flush = false): HTMLElem
   const user = getCurrentUser();
   if (!root || !user) return null;
 
-  document.title = `${title} | Painel da Agência`;
+  document.title = `${title} | Esmero — Sistema de Viagens`;
 
   const existingContent = root.querySelector('#page-content') as HTMLElement | null;
   if (existingContent && mountedUserId === user.id) {
@@ -319,7 +319,7 @@ function renderShell(activePath: string, title: string, flush = false): HTMLElem
       <aside class="sidebar" id="sidebar" aria-label="Menu principal">
         <div class="sidebar-brand">
           <span class="sidebar-brand-mark" aria-hidden="true">${iconSvg('bookings')}</span>
-          <span id="sidebar-brand-name">Painel da Agência</span>
+          <span id="sidebar-brand-name">Esmero</span>
         </div>
         <nav class="sidebar-nav" aria-label="Navegação principal">${navHtml}</nav>
         <div class="sidebar-footer">
@@ -573,7 +573,7 @@ router.register('/login', async () => {
   mountedUserId = null;
   stopRealtimeStream();
   closeOverlay();
-  document.title = 'Painel da Agência';
+  document.title = 'Esmero — Sistema de Viagens';
   const root = document.getElementById('app');
   if (root) await renderLoginPage(root, router);
 });
@@ -646,7 +646,7 @@ subscribeRealtime((ev) => {
     void refreshUnreadBadges();
   }
   if (ev.type === 'notification.created' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    const title = typeof ev.payload.title === 'string' ? ev.payload.title : 'TeamTalk · Painel da Agência';
+    const title = typeof ev.payload.title === 'string' ? ev.payload.title : 'TeamTalk · Esmero';
     const body = typeof ev.payload.body === 'string' ? ev.payload.body : '';
     const linkHash = typeof ev.payload.link_hash === 'string' ? ev.payload.link_hash : '#/teamtalk';
     if (document.hidden || !router.currentPath().startsWith('/teamtalk')) {

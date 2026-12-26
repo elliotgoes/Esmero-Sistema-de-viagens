@@ -7,7 +7,7 @@ function renderSetupPage(container, router) {
       <div class="login-card setup-card">
         <div class="login-brand-row">
           <span class="login-brand-symbol" aria-hidden="true">${iconSvg('bookings')}</span>
-          <span>Painel da Agência</span>
+          <span>Esmero — Sistema de Viagens</span>
         </div>
         <h1>Primeiro acesso</h1>
         <form id="setup-form" class="setup-form">
@@ -126,7 +126,7 @@ export async function renderLoginPage(container, router) {
       <div class="login-card">
         <div class="login-brand-row">
           <span class="login-brand-symbol" aria-hidden="true">${iconSvg('bookings')}</span>
-          <span>Painel da Agência</span>
+          <span>Esmero — Sistema de Viagens</span>
         </div>
         <h1 class="login-title">Entrar na agência</h1>
         <form id="login-form" style="display:flex;flex-direction:column;gap:12px">

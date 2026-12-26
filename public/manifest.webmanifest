@@ -1,6 +1,6 @@
 {
-  "name": "Painel da Agência",
-  "short_name": "Agência",
+  "name": "Esmero — Sistema de Viagens",
+  "short_name": "Esmero",
   "description": "Gestão de agências de viagens com cotações, reservas, financeiro, comunicação TeamTalk e portal do viajante.",
   "start_url": "/",
   "scope": "/",

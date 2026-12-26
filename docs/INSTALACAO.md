@@ -65,7 +65,7 @@ No Windows x64, execute `npm run build:exe` com Node.js 24 x64 após instalar as
 
 1. Extraia a pasta inteira em um local gravável e abra `AgenciaViagens.exe`. O pacote inclui o Node.
 2. Complete o primeiro acesso na janela do sistema. Edge ou Chrome abrem a interface em modo aplicativo. Sem os dois, o inicializador usa o navegador padrão. O servidor local tenta a porta `3333` e escolhe outra se estiver ocupada.
-3. Use o ícone **Painel da Agência** na bandeja para abrir o sistema, fazer backup, abrir os dados ou sair. Fechar a última janela do aplicativo também encerra o servidor local.
+3. Use o ícone **Esmero — Sistema de Viagens** na bandeja para abrir o sistema, fazer backup, abrir os dados ou sair. Fechar a última janela do aplicativo também encerra o servidor local.
 
 O banco e as chaves ficam em `data/agency.db` e `data/.agency-secrets.json`, ao lado do executável. Os backups ficam em `data/backups/`. Ao migrar ou restaurar o banco, preserve também as chaves originais. A pasta `data/` continua no lugar ao recompilar o pacote.
 

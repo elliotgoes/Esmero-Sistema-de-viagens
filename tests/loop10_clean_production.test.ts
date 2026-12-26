@@ -175,7 +175,7 @@ test('startup real, primeiro acesso atômico, rotas de operação e encerramento
 test('HTML e JavaScript compilado têm título neutro da agência e nenhum atalho com credenciais de exemplo', () => {
   const publicDir = path.join(root, 'public');
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-  assert.match(html, /<title>Painel da Agência<\/title>/);
+  assert.match(html, /<title>Esmero — Sistema de Viagens<\/title>/);
   const files = fs.readdirSync(path.join(publicDir, 'dist'), { recursive: true }) as string[];
   assert.ok(files.some((name) => name.endsWith('auth.js')));
   for (const name of files.filter((candidate) => candidate.endsWith('.js'))) {
@@ -195,5 +195,5 @@ test('pacote Windows da agência é GUI x64 e contém apenas o runtime e os arqu
   assert.equal(executable.readUInt16LE(pe + 24 + 68), 2);
   assert.equal(fs.existsSync(path.join(release, 'data', 'agency.db')), false);
   assert.equal(fs.existsSync(path.join(release, 'app', 'src', 'seed.ts')), false);
-  assert.match(fs.readFileSync(path.join(release, 'app', 'public', 'index.html'), 'utf8'), /<title>Painel da Agência<\/title>/);
+  assert.match(fs.readFileSync(path.join(release, 'app', 'public', 'index.html'), 'utf8'), /<title>Esmero — Sistema de Viagens<\/title>/);
 });

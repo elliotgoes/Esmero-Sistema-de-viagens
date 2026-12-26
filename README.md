@@ -1,4 +1,4 @@
-# Sistema de Gestão para Agências de Viagens
+# Esmero — Sistema de Viagens
 
 Sistema completo de gestão para pequenas e médias agências de viagens. A equipe envia a cotação por link e converte a proposta aprovada em reserva. Na própria reserva, acompanha os pagamentos, conversa em tempo real no TeamTalk & Inbox e confere o que falta para o embarque.
 

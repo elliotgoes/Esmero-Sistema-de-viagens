@@ -290,7 +290,7 @@ export function buildOpenApiSpec(routes: readonly OpenApiRouteInput[]): Record<s
   return {
     openapi: '3.1.0',
     info: {
-      title: 'API da Agência de Viagens',
+      title: 'Esmero — Sistema de Viagens API',
       version: '1.0.0',
       description: 'API REST para gerenciar clientes, cotações, reservas, comunicação interna e pagamentos, além de integrar o portal do viajante.',
     },
