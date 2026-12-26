@@ -1,6 +1,10 @@
 import { apiDownload, apiRequest } from '../../api.js';
 import { buildWhatsAppUrl, closeOverlay, confirmDialog, escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, openModal, showToast, statusBadge, } from '../../ui.js';
 export function renderBookingOperations(b, rooming, canPnr, canAssignTraveler) {
+    const canEdit = canAssignTraveler && b.status !== 'cancelada' && b.status !== 'concluida';
+    const seatLimit = b.package_id == null ? null : b.reserved_seats ?? 0;
+    const canAdd = canEdit && (seatLimit === null || b.travelers.length < seatLimit);
+    const occupancy = seatLimit === null ? b.travelers.length : `${b.travelers.length}/${seatLimit}`;
     return `
         <div class="card">
           <div class="card-header">
@@ -43,10 +47,10 @@ export function renderBookingOperations(b, rooming, canPnr, canAssignTraveler) {
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Passageiros & Rooming List (${b.travelers.length})</h2>
+              <h2 class="card-title">Passageiros & Rooming List (${occupancy})</h2>
               <div class="btn-group">
                 ${b.travelers.length > 0 ? '<button type="button" class="btn btn-sm" id="btn-export-rooming">Exportar CSV</button>' : ''}
-                ${canAssignTraveler && b.status !== 'cancelada' && b.status !== 'concluida' ? '<button type="button" class="btn btn-sm btn-primary" id="btn-assign-tr">+ Alocar Passageiro</button>' : ''}
+                ${canAdd ? '<button type="button" class="btn btn-sm btn-primary" id="btn-assign-tr">+ Alocar Passageiro</button>' : ''}
               </div>
             </div>
             ${rooming.rooms.length === 0 && rooming.unassigned_travelers.length === 0
@@ -59,7 +63,7 @@ export function renderBookingOperations(b, rooming, canPnr, canAssignTraveler) {
                       ${r.travelers
             .map((t) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0">
                             <span>• ${escapeHtml(t.full_name)} (${escapeHtml(t.category)})${t.special_notes ? ` <span class="muted">— ${escapeHtml(t.special_notes)}</span>` : ''}</span>
-                            ${canAssignTraveler && b.status !== 'cancelada' && b.status !== 'concluida'
+                            ${canEdit
             ? `<span class="btn-group">
                                     <button type="button" class="btn btn-sm" data-edit-room="${t.traveler_id}">Quarto</button>
                                     <button type="button" class="btn btn-sm btn-danger" data-rem-tr="${t.traveler_id}">Remover</button>
@@ -75,7 +79,7 @@ export function renderBookingOperations(b, rooming, canPnr, canAssignTraveler) {
                           ${rooming.unassigned_travelers
                 .map((t) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0">
                                 <span>• ${escapeHtml(t.full_name)} (${escapeHtml(t.category)})</span>
-                                ${canAssignTraveler && b.status !== 'cancelada' && b.status !== 'concluida'
+                                ${canEdit
                 ? `<span class="btn-group">
                                         <button type="button" class="btn btn-sm" data-edit-room="${t.traveler_id}">Definir Quarto</button>
                                         <button type="button" class="btn btn-sm btn-danger" data-rem-tr="${t.traveler_id}">Remover</button>

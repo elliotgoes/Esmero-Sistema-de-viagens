@@ -21,7 +21,8 @@
 | Reserva confirmada com pendências | A confirmação dos serviços e o checklist são independentes. Passageiros ou localizadores ausentes, problemas documentais e parcelas em atraso podem bloquear o embarque. |
 | Aviso de seguro | Em viagem internacional, o sistema aceita um item de seguro ativo ou uma apólice ativa que cubra da partida ao retorno, inclusive. Uma apólice parcial, sozinha, mantém o aviso. |
 | Passaporte em viagem internacional | O checklist aplica a regra interna de vencimento mínimo de seis meses após o retorno. |
-| Cancelamento | Use a operação de cancelamento para tratar multa, valores pagos, crédito ou devolução e liberação de vagas. |
+| Passageiros de um pacote | A lista mostra quantas vagas da reserva estão ocupadas. Quando todas estiverem ocupadas, remova o passageiro que será substituído antes de incluir outro. A troca mantém as vagas da reserva. |
+| Cancelamento | Confira a multa e o saldo que voltará ao cliente. Se o saldo mudar antes da confirmação, reabra a prévia e revise os valores. O cancelamento libera somente as vagas daquela reserva e retira os links de voucher e calendário do rastreio. |
 | Pedido de reembolso | Informe motivo, valor e modalidade. O pedido começa em `solicitado`. Gerente, financeiro ou administrador podem analisar, aprovar, rejeitar ou processar. `processado` registra a devolução ou o crédito em carteira. O pedido termina com o processamento ou a rejeição. |
 
 ## Portal do viajante

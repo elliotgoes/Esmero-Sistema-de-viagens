@@ -154,7 +154,7 @@ export async function renderBookingDetailPage(container, bookingId, router) {
         <div class="btn-group">
           <a class="btn" href="#/teamtalk?booking_id=${bookingId}">Chat TeamTalk</a>
           <button type="button" class="btn" id="btn-export-ics">Baixar .ics</button>
-          ${b.status !== 'cancelada' && canAssignTraveler ? '<button type="button" class="btn" id="btn-share-bk">Link Voucher p/ Cliente</button>' : ''}
+          ${currentIdx > 0 && canAssignTraveler ? '<button type="button" class="btn" id="btn-share-bk">Link Voucher p/ Cliente</button>' : ''}
           ${nextSt && canStatus ? `<button type="button" class="btn btn-primary" id="btn-next-st">Avançar para '${nextSt.replace(/_/g, ' ')}'</button>` : ''}
         </div>
       </div>

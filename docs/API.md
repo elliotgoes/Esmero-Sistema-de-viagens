@@ -36,8 +36,9 @@ Substitua `:id` pelo identificador do recurso e `:token` pelo token do link. Val
 | Conciliar lançamento | `GET /api/finance/reconciliation` e `POST /api/finance/reconciliation/:txId/match` | Consulta sugestões e registra a baixa ou marca como ignorado. |
 | Resumo fiscal | `GET /api/finance/fiscal-summary?month=AAAA-MM` | Receita recebida, repasses pagos e base operacional em centavos. |
 | Prévia de cancelamento | `GET /api/bookings/:id/cancel-preview` | Mostra multa, saldo a devolver e comissão afetada. |
+| Cancelar reserva | `POST /api/bookings/:id/cancel` | Envie `reason` e `refund_mode` (`credito` ou `reembolso`). Os campos de conferência da prévia são opcionais e estão descritos abaixo. |
 | Duplicar cotação | `POST /api/quotes/:id/duplicate` | Aceita `customer_id`, `title`, `departure_date` e `return_date`. |
-| Criar link | `POST /api/quotes/:id/share-link` ou `POST /api/bookings/:id/share-link` | `{"expires_in_days":7}`. Pode reutilizar o link ativo. Use `force_new` para gerar outro. |
+| Criar link | `POST /api/quotes/:id/share-link` ou `POST /api/bookings/:id/share-link` | `{"expires_in_days":7}`. Pode reutilizar o link ativo. Use `force_new` para gerar outro. O voucher só pode ser compartilhado a partir da confirmação da reserva e até seu eventual cancelamento. |
 | Revogar link | `DELETE /api/share-links/:token` | Encerra o acesso por esse token. |
 | Verificar embarque | `GET /api/bookings/:id/readiness` | `ready`, `blockers`, `warnings` e `traveler_checks`. |
 | Rastrear sem login | `POST /api/public/track-booking` | `booking_code` e `verification`. O objeto `checklist` contém `ready`, `pending_count` e `warning_count`. |
@@ -45,6 +46,18 @@ Substitua `:id` pelo identificador do recurso e `:token` pelo token do link. Val
 | Resgatar vale | `POST /api/receivables/:id/redeem-voucher` | `voucher_code` e, opcionalmente, `amount_cents`. |
 | Solicitar devolução | `POST /api/bookings/:id/refund-requests` | `{"amount_cents":5000,"reason":"Alteração de serviço","refund_mode":"reembolso"}`. Também aceita `credito`. |
 | Atualizar pedido | `PATCH /api/refund-requests/:id` | `status` e, opcionalmente, `resolution_notes`. Consulte os totais em `GET /api/reports/refunds`. |
+
+### Conferir o cancelamento
+
+Envie os valores que a equipe conferiu na prévia. Se algum valor informado tiver mudado, o servidor responde com 409 e mantém a reserva intacta. Consulte a prévia novamente antes de confirmar. Se ajustar a multa com `override_penalty_cents`, use a multa ajustada e os valores recalculados de retenção e devolução.
+
+| Valor da prévia | Campo no cancelamento |
+| --- | --- |
+| `total_paid_cents` | `expected_paid_cents` |
+| `penalty_cents` | `expected_penalty_cents` |
+| `retained_from_paid_cents` | `expected_retained_cents` |
+| `refundable_cents` | `expected_refundable_cents` |
+| `commission_cancelled_cents` | `expected_commission_cancelled_cents` |
 
 ## Pacotes e pedidos
 

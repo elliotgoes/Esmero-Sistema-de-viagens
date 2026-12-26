@@ -74,6 +74,9 @@ export async function openBookingCancellation(bookingId, refresh) {
                         as_of_date: preview.as_of_date,
                         expected_paid_cents: preview.total_paid_cents,
                         expected_penalty_cents: result.amount,
+                        expected_retained_cents: result.retained,
+                        expected_refundable_cents: result.refundable,
+                        expected_commission_cancelled_cents: preview.commission_cancelled_cents,
                     });
                     closeOverlay();
                     showToast('Reserva cancelada conforme a prévia.', 'success');

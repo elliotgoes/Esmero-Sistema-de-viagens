@@ -121,7 +121,7 @@ export async function renderAccountPage(
         } catch {
           // Local notification still works.
         }
-        new Notification('Painel da Agência · TeamTalk', {
+        new Notification('Esmero · TeamTalk', {
           body: 'Notificações em tempo real ativadas para sua conta.',
           icon: '/icons/icon-192.png',
         });

@@ -34,6 +34,7 @@ export interface BookingDetail {
   customer_id: number;
   consultant_id: number;
   package_id: number | null;
+  reserved_seats: number | null;
   cost_center_code: string | null;
   title: string;
   destination: string;
