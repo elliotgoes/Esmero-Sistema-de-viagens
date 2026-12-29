@@ -82,6 +82,23 @@ export interface BookingDetail {
   }>;
 }
 
+export interface DreReport {
+  booking_id: number;
+  booking_code: string;
+  status: string;
+  gross_revenue_cents: number;
+  refunds_cents: number;
+  supplier_cost_cents: number;
+  payment_fees_cents: number;
+  commission_cents: number;
+  net_profit_cents: number;
+  net_margin_pct: number;
+  client_paid_cents: number;
+  client_open_cents: number;
+  supplier_paid_cents: number;
+  supplier_open_cents: number;
+}
+
 export interface ReadinessResult {
   ready: boolean;
   is_international: boolean;

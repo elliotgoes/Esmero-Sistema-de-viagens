@@ -51,6 +51,11 @@ export async function renderBookingCare(bookingId, b, canAssignTraveler) {
         apiRequest('GET', `/api/bookings/${bookingId}/notes`),
         apiRequest('GET', `/api/refund-requests?booking_id=${bookingId}`),
     ]);
+    // Mesmo teto do servidor: recebido menos multa, o que já voltou ao cliente e os pedidos em análise.
+    const requested = refunds
+        .filter((rf) => ['solicitado', 'em_analise', 'aprovado'].includes(rf.status))
+        .reduce((sum, rf) => sum + rf.amount_cents, 0);
+    const refundable = b.total_paid_cents - b.cancellation_penalty_cents - b.refund_amount_cents - b.credit_issued_cents - requested;
     return `
         <div class="grid-2">
           <div class="card">
@@ -79,7 +84,7 @@ export async function renderBookingCare(bookingId, b, canAssignTraveler) {
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Solicitações de Reembolso (${refunds.length})</h2>
-              ${b.total_paid_cents > 0 ? '<button type="button" class="btn btn-sm btn-danger" id="btn-req-refund">+ Solicitar Reembolso</button>' : ''}
+              ${refundable > 0 ? `<button type="button" class="btn btn-sm btn-danger" id="btn-req-refund" data-refundable="${refundable}">+ Solicitar Reembolso</button>` : ''}
             </div>
             ${refunds.length === 0
         ? '<div class="empty-state">Os pedidos de devolução registrados aparecem aqui. <button type="button" class="btn btn-primary btn-sm" data-empty-action="#btn-req-refund">Solicitar reembolso</button></div>'
@@ -253,12 +258,13 @@ export function bindBookingFollowUpActions(container, bookingId, b, draw) {
             },
         });
     });
-    container.querySelector('#btn-req-refund')?.addEventListener('click', () => {
+    container.querySelector('#btn-req-refund')?.addEventListener('click', (event) => {
+        const refundable = Number(event.currentTarget.dataset.refundable);
         openModal({
             title: `Solicitar Reembolso — ${b.code}`,
             bodyHtml: `
           <form id="form-bk-refund" class="form-grid">
-            <div class="field"><label>Valor (R$)</label><input class="input" name="amount" value="${(b.total_paid_cents / 100).toFixed(2)}" required /></div>
+            <div class="field"><label>Valor (R$, saldo reembolsável: ${formatMoney(refundable)})</label><input class="input" name="amount" value="${(refundable / 100).toFixed(2)}" required /></div>
             <div class="field"><label>Modalidade</label>
               <select class="input" name="refund_mode">
                 <option value="reembolso">Reembolso Financeiro</option>

@@ -1,14 +1,14 @@
 import { apiDownload, apiRequest } from '../api.js';
 import { hasAnyRole } from '../state.js';
-import { closeOverlay, escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, } from '../ui.js';
+import { closeOverlay, escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, todayIso, } from '../ui.js';
 function expiryStatusBadge(expiryDate) {
     if (!expiryDate)
         return '<span class="badge badge-neutral">Sem validade</span>';
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso();
     if (expiryDate < today) {
         return '<span class="badge badge-danger">Vencido</span>';
     }
-    const sixMonths = new Date();
+    const sixMonths = new Date(today);
     sixMonths.setUTCMonth(sixMonths.getUTCMonth() + 6);
     const sixStr = sixMonths.toISOString().slice(0, 10);
     if (expiryDate < sixStr) {

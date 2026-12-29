@@ -18,7 +18,7 @@ import {
   renderBookingReadiness,
   renderBookingVoucher,
 } from './bookings/predeparture.js';
-import type { BookingDetail, BookingTravelerOption, ReadinessResult, VoucherResult } from './bookings/types.js';
+import type { BookingDetail, BookingTravelerOption, DreReport, ReadinessResult, VoucherResult } from './bookings/types.js';
 
 const BOOKING_FLOW = ['pendente', 'confirmada', 'emitida', 'em_viagem', 'concluida'];
 
@@ -142,8 +142,8 @@ export async function renderBookingDetailPage(
         : { rooms: [], unassigned_travelers: [] },
       apiRequest<ReadinessResult>('GET', `/api/bookings/${bookingId}/readiness`),
       tab === 'finance' && canPayOrCancel
-        ? apiRequest<Record<string, unknown>>('GET', `/api/bookings/${bookingId}/dre`)
-        : {},
+        ? apiRequest<DreReport>('GET', `/api/bookings/${bookingId}/dre`)
+        : null,
       tab === 'ops'
         ? apiRequest<BookingTravelerOption[]>('GET', '/api/travelers')
         : [],

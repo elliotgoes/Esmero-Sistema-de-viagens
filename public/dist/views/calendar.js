@@ -1,5 +1,5 @@
 import { apiRequest } from '../api.js';
-import { escapeHtml, formatDate, statusBadge } from '../ui.js';
+import { escapeHtml, formatDate, statusBadge, todayIso } from '../ui.js';
 const EVENT_LABELS = {
     embarque: 'Embarque',
     retorno: 'Retorno',
@@ -15,7 +15,7 @@ function addDaysLocal(iso, days) {
     return d.toISOString().slice(0, 10);
 }
 export async function renderCalendarPage(container, router) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso();
     let fromDate = today;
     let toDate = addDaysLocal(today, 30);
     let activeType = '';
@@ -97,11 +97,9 @@ export async function renderCalendarPage(container, router) {
             void draw();
         });
         container.querySelector('#cal-month')?.addEventListener('click', () => {
-            const now = new Date();
-            const y = now.getUTCFullYear();
-            const m = now.getUTCMonth();
-            fromDate = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-            toDate = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+            const [year = 0, month = 0] = todayIso().split('-').map(Number);
+            fromDate = `${todayIso().slice(0, 7)}-01`;
+            toDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
             void draw();
         });
         container.querySelector('#cal-apply')?.addEventListener('click', () => {

@@ -690,8 +690,12 @@ textarea.input {
   outline-offset: 2px;
 }
 
-.data-table tbody tr:last-child td {
+.data-table :is(tbody, tfoot) tr:last-child td {
   border-bottom: none;
+}
+
+.data-table tfoot tr:first-child td {
+  border-top: 1px solid var(--border-color);
 }
 
 /* Badges */
@@ -1185,7 +1189,7 @@ textarea.input {
   .public-wrap .toolbar { gap: var(--space-2); flex-wrap: wrap; }
   .public-whatsapp { position: fixed; inset: auto 12px max(12px, env(safe-area-inset-bottom)); z-index: 25; justify-content: center; }
   .public-wrap .table-wrap { border: 0; overflow: visible; }
-  .public-wrap :is(table, tbody, tr) { display: block; width: 100%; min-width: 0; }
+  .public-wrap :is(table, tbody, tfoot, tr) { display: block; width: 100%; min-width: 0; }
   .public-wrap .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .public-wrap tr { padding: var(--space-2); margin-block: var(--space-2); background: var(--bg-subtle); border-radius: var(--radius-sm); }
   .public-wrap .data-table td { display: block; text-align: left; white-space: normal; }

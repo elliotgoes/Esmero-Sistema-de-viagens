@@ -108,7 +108,7 @@ export async function renderBookingDetailPage(container, bookingId, router) {
             apiRequest('GET', `/api/bookings/${bookingId}/readiness`),
             tab === 'finance' && canPayOrCancel
                 ? apiRequest('GET', `/api/bookings/${bookingId}/dre`)
-                : {},
+                : null,
             tab === 'ops'
                 ? apiRequest('GET', '/api/travelers')
                 : [],

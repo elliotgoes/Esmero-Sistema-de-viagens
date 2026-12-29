@@ -11,6 +11,7 @@ import {
   parseMoneyToCents,
   showToast,
   statusBadge,
+  todayIso,
 } from '../ui.js';
 
 interface CustomerRow {
@@ -118,11 +119,11 @@ interface CustomerOverview {
 
 function expiryStatusBadge(expiryDate: string | null): string {
   if (!expiryDate) return '<span class="badge badge-neutral">Sem validade</span>';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   if (expiryDate < today) {
     return '<span class="badge badge-danger">Vencido</span>';
   }
-  const sixMonths = new Date();
+  const sixMonths = new Date(today);
   sixMonths.setUTCMonth(sixMonths.getUTCMonth() + 6);
   const sixStr = sixMonths.toISOString().slice(0, 10);
   if (expiryDate < sixStr) {

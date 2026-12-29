@@ -1,6 +1,6 @@
 import { ApiClientError, apiRequest } from '../api.js';
 import { getCurrentUser, hasAnyRole } from '../state.js';
-import { buildWhatsAppUrl, closeOverlay, confirmDialog, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, openShareLinkModal, parseMoneyToCents, showToast, statusBadge, } from '../ui.js';
+import { buildWhatsAppUrl, closeOverlay, confirmDialog, convertCents, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, openShareLinkModal, parseMoneyToCents, pctOfCents, proposalTotalsHtml, showToast, statusBadge, } from '../ui.js';
 function collectVersionChain(quotes, startId) {
     const byId = new Map();
     const adj = new Map();
@@ -324,10 +324,11 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
                       <td>${escapeHtml(it.service_type)}</td>
                       <td>${escapeHtml(it.description)}</td>
                       <td class="text-right mono">${it.quantity}</td>
-                      <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents)}</strong></td>
+                      <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents + it.discount_cents)}</strong></td>
                     </tr>`)
                 .join('')}
               </tbody>
+              ${proposalTotalsHtml(q)}
             </table>
           </div>
           ${itinerary.length > 0
@@ -364,7 +365,7 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
         </div>
       </div>
 
-      ${q.status === 'aguardando_aprovacao' ? `<div class="alert-banner warning">Desconto de <strong>${q.discount_pct}%</strong> excede a alçada do consultor (${user?.max_discount_pct ?? 5}%). Aguardando aprovação de Gerente/Admin.</div>` : ''}
+      ${q.status === 'aguardando_aprovacao' ? `<div class="alert-banner warning">Desconto manual de <strong>${q.manual_discount_pct}%</strong> acima da alçada de quem enviou. Aguardando aprovação de Gerente/Admin.</div>` : ''}
       ${q.rejection_reason ? `<div class="alert-banner danger">Motivo da rejeição: ${escapeHtml(q.rejection_reason)}</div>` : ''}
       ${clientFeedback.length > 0
             ? `<div class="card">
@@ -397,7 +398,7 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Margem Estimada</div>
-          <div class="kpi-value text-success">${formatMoney(q.estimated_margin_cents)}</div>
+          <div class="kpi-value ${q.estimated_margin_cents < 0 ? 'text-danger' : 'text-success'}">${formatMoney(q.estimated_margin_cents)}</div>
           <div class="kpi-sub">${escapeHtml(q.destination)} (${escapeHtml(q.country)})</div>
         </div>
       </div>
@@ -441,7 +442,7 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
                           <td class="text-right mono">${formatMoney(it.cost_brl_cents)}</td>
                           <td class="text-right mono">${it.markup_pct}% + ${formatMoney(it.fixed_fee_cents)}</td>
                           <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents)}</strong></td>
-                          <td class="text-right mono text-success">${formatMoney(it.margin_brl_cents)}</td>
+                          <td class="text-right mono ${it.margin_brl_cents < 0 ? 'text-danger' : 'text-success'}">${formatMoney(it.margin_brl_cents)}</td>
                           ${editable && canEditRole ? `<td><button type="button" class="btn btn-sm btn-danger" data-del-item="${it.id}">Remover</button></td>` : ''}
                         </tr>`)
                 .join('')}
@@ -664,7 +665,7 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
                         const totalOrig = unitOrigCents * qty;
                         if (curr === 'BRL') {
                             const costBrl = totalOrig;
-                            const sellBrl = Math.max(0, Math.round(costBrl * (1 + markup / 100)) + fixedFee - discount);
+                            const sellBrl = Math.max(0, costBrl + pctOfCents(costBrl, markup) + fixedFee - discount);
                             const margin = sellBrl - costBrl;
                             previewEl.className = 'alert-banner success';
                             previewEl.innerHTML = `Custo BRL: <strong>${formatMoney(costBrl)}</strong> | Venda: <strong>${formatMoney(sellBrl)}</strong> | Margem est.: <strong>${formatMoney(margin)}</strong>`;
@@ -677,10 +678,10 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
                             return;
                         }
                         const effRate = Number((fx.rate_to_brl * (1 + fx.spread_pct / 100)).toFixed(6));
-                        const baseBrl = Math.round(totalOrig * effRate);
-                        const iofBrl = Math.round(baseBrl * (fx.iof_pct / 100));
+                        const baseBrl = convertCents(totalOrig, effRate);
+                        const iofBrl = pctOfCents(baseBrl, fx.iof_pct);
                         const costBrl = baseBrl + iofBrl;
-                        const sellBrl = Math.max(0, Math.round(costBrl * (1 + markup / 100)) + fixedFee - discount);
+                        const sellBrl = Math.max(0, costBrl + pctOfCents(costBrl, markup) + fixedFee - discount);
                         const margin = sellBrl - costBrl;
                         previewEl.className = 'alert-banner success';
                         previewEl.innerHTML = `FX ${escapeHtml(curr)} ${escapeHtml(effRate)} + IOF ${escapeHtml(fx.iof_pct)}% (${formatMoney(iofBrl)}) → Custo BRL: <strong>${formatMoney(costBrl)}</strong> | Venda: <strong>${formatMoney(sellBrl)}</strong> | Margem est.: <strong>${formatMoney(margin)}</strong>`;
@@ -799,8 +800,8 @@ export async function renderQuoteDetailPage(container, quoteId, router) {
           <form id="form-sub-qt" class="form-grid">
             <div class="field" style="grid-column:1/-1">
               <label>Desconto Extra na Cotação (R$)</label>
-              <input class="input" name="extra_discount" value="0.00" />
-              <span class="muted" style="font-size:12px">Se o desconto total exceder sua alçada (${user?.max_discount_pct ?? 5}%), irá para aprovação gerencial.</span>
+              <input class="input" name="extra_discount" value="${(q.manual_discount_cents / 100).toFixed(2)}" />
+              <span class="muted" style="font-size:12px">Soma com o desconto dado nos itens. Acima da sua alçada (${user?.max_discount_pct ?? 5}%), vai para aprovação gerencial. Faixa do pacote e cupom não contam.</span>
             </div>
           </form>
         `,

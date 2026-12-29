@@ -1,14 +1,20 @@
 import { apiRequest } from '../../api.js';
-import { closeOverlay, escapeHtml, formatDate, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge } from '../../ui.js';
+import { closeOverlay, escapeHtml, formatDate, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, todayIso } from '../../ui.js';
 import { openBookingCancellation } from '../booking_cancellation.js';
+/** Resultado da reserva, igual aqui e no financeiro: receita menos devoluções, custo, taxas e comissão dá o lucro. */
+export function dreCardsHtml(dre) {
+    const card = (label, cents, tone = '') => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value ${tone}">${formatMoney(cents)}</div></div>`;
+    return `<div class="kpi-grid">
+          ${card('Receita Bruta', dre.gross_revenue_cents)}
+          ${dre.refunds_cents > 0 ? card('Devoluções ao Cliente', dre.refunds_cents) : ''}
+          ${card('Custo Fornecedores', dre.supplier_cost_cents)}
+          ${card('Taxas + Comissão', dre.payment_fees_cents + dre.commission_cents)}
+          ${card(`Lucro Líquido (${dre.net_margin_pct}%)`, dre.net_profit_cents, dre.net_profit_cents < 0 ? 'text-danger' : 'text-success')}
+        </div>`;
+}
 export function renderBookingFinance(b, dre, canFinance, canPayOrCancel) {
     return `
-        ${canPayOrCancel ? `<div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-label">Receita Bruta</div><div class="kpi-value">${formatMoney(dre.gross_revenue_cents)}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Custo Fornecedores</div><div class="kpi-value">${formatMoney(dre.supplier_cost_cents)}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Taxas + Comissão</div><div class="kpi-value">${formatMoney(Number(dre.payment_fees_cents ?? 0) + Number(dre.commission_cents ?? 0))}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Lucro Líquido (${escapeHtml(String(dre.net_margin_pct))}%)</div><div class="kpi-value text-success">${formatMoney(dre.net_profit_cents)}</div></div>
-        </div>` : ''}
+        ${dre ? dreCardsHtml(dre) : ''}
 
         <div class="card">
           <div class="card-header">
@@ -97,8 +103,8 @@ export function bindBookingFinanceActions(container, bookingId, b, draw) {
                 <option value="pix">pix</option><option value="cartao_credito">cartao_credito</option><option value="boleto">boleto</option><option value="transferencia">transferencia</option><option value="faturado_pj">faturado_pj</option><option value="credito_carteira">credito_carteira</option>
               </select>
             </div>
-            <div class="field"><label>1º Vencimento</label><input class="input" name="first_due_date" type="date" value="${new Date().toISOString().slice(0, 10)}" required /></div>
-            <div class="field"><label>Taxa Meio Pgto (%)</label><input class="input" name="fee_pct" type="number" step="0.1" min="0" max="20" value="0" /></div>
+            <div class="field"><label>1º Vencimento</label><input class="input" name="first_due_date" type="date" value="${todayIso()}" required /></div>
+            <div class="field"><label>Taxa Meio Pgto (%)</label><input class="input" name="fee_pct" type="number" step="0.01" min="0" max="20" placeholder="Automática: 3,2 no cartão" /></div>
           </form>
         `,
             footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="form-rec-plan">Gerar Parcelas</button>`,
@@ -112,7 +118,7 @@ export function bindBookingFinanceActions(container, bookingId, b, draw) {
                             num_installments: Number(fd.get('num_installments')),
                             method: String(fd.get('method')),
                             first_due_date: String(fd.get('first_due_date')),
-                            fee_pct: Number(fd.get('fee_pct')),
+                            fee_pct: fd.get('fee_pct') ? Number(fd.get('fee_pct')) : undefined,
                         });
                         closeOverlay();
                         showToast('Parcelamento gerado', 'success');

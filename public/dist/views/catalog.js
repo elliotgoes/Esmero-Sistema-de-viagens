@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { hasAnyRole } from '../state.js';
-import { closeOverlay, confirmDialog, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, } from '../ui.js';
+import { closeOverlay, confirmDialog, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, parseMoneyToCents, parsePercent, showToast, statusBadge, } from '../ui.js';
 const ORDER_STATUS = {
     novo: 'Novo', em_atendimento: 'Em atendimento', lista_espera: 'Lista de espera',
     convertido: 'Convertido', cancelado: 'Cancelado',
@@ -127,14 +127,17 @@ function parseLinesInput(raw) {
         .map((s) => s.trim())
         .filter(Boolean);
 }
-function parseDiscountTiersInput(raw) {
+/** Lê "4:7,5, 8:10". A vírgula separa faixas quando vem um espaço ou outra faixa depois; senão é decimal do percentual. */
+export function parseDiscountTiersInput(raw) {
     return raw
-        .split(/[\r\n,;]+/)
+        .split(/[\r\n;]+|,(?=\s|\d+\s*:|$)/)
         .map((entry) => entry.trim())
         .filter(Boolean)
         .map((entry) => {
-        const [minStr, pctStr] = entry.split(':').map((s) => s.trim());
-        return { min_pax: Number(minStr), discount_pct: Number(pctStr) };
+        const [, minPax, pct = ''] = /^(\d+)\s*:(.+)$/.exec(entry) ?? [];
+        if (!minPax)
+            throw new Error(`"${entry}" não é uma faixa. Escreva viajantes:desconto, como 4:5, 8:10.`);
+        return { min_pax: Number(minPax), discount_pct: parsePercent(pct) };
     });
 }
 const SERVICE_TYPES = [
@@ -829,7 +832,6 @@ export async function renderCatalogPage(container, initialTab = 'suppliers') {
                             const fd = new FormData(ev.currentTarget);
                             const dtype = String(fd.get('discount_type'));
                             const rawVal = String(fd.get('discount_val') ?? '');
-                            const val = dtype === 'percent' ? Number(rawVal) : parseMoneyToCents(rawVal);
                             const maxRaw = String(fd.get('max_uses') ?? '').trim();
                             const minRaw = String(fd.get('min_total') ?? '').trim();
                             try {
@@ -837,7 +839,7 @@ export async function renderCatalogPage(container, initialTab = 'suppliers') {
                                     code: String(fd.get('code')),
                                     description: String(fd.get('description') ?? '') || undefined,
                                     discount_type: dtype,
-                                    discount_value: val,
+                                    discount_value: dtype === 'percent' ? parsePercent(rawVal) : parseMoneyToCents(rawVal),
                                     min_total_cents: minRaw ? parseMoneyToCents(minRaw) : 0,
                                     max_uses: maxRaw ? Number(maxRaw) : undefined,
                                     valid_until: String(fd.get('valid_until') ?? '') || undefined,

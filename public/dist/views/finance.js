@@ -1,8 +1,10 @@
 import { apiRequest } from '../api.js';
 import { bindPixPanel, pixPanel } from '../pix.js';
 import { hasAnyRole } from '../state.js';
+import { openBookingCancellation } from './booking_cancellation.js';
+import { dreCardsHtml } from './bookings/finance.js';
 import { bankView, fiscalView } from './finance_bank.js';
-import { buildWhatsAppUrl, closeOverlay, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, } from '../ui.js';
+import { buildWhatsAppUrl, closeOverlay, escapeHtml, formatDate, formatDateTime, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, todayIso, } from '../ui.js';
 export async function renderFinancePage(container, router) {
     if (!hasAnyRole(['admin', 'gerente', 'financeiro'])) {
         container.innerHTML = `<div class="alert-banner danger">Acesso financeiro restrito.</div>`;
@@ -76,12 +78,12 @@ export async function renderFinancePage(container, router) {
                               <div class="btn-group">
                                 ${canOperateFinance &&
                     (r.status === 'pendente' || r.status === 'parcial' || r.status === 'atrasado')
-                    ? `<button type="button" class="btn btn-sm btn-primary" data-pay-rec="${r.id}" data-rec-saldo="${r.amount_cents - r.paid_cents}" data-rec-wallet="${r.customer_wallet_credit_cents ?? 0}" data-rec-cust="${escapeHtml(r.customer_name ?? '')}">Receber</button>
+                    ? `<button type="button" class="btn btn-sm btn-primary" data-pay-rec="${r.id}" data-rec-saldo="${r.amount_cents - r.paid_cents}" data-rec-wallet="${r.customer_wallet_credit_cents ?? 0}" data-rec-method="${escapeHtml(r.method)}" data-rec-cust="${escapeHtml(r.customer_name ?? '')}">Receber</button>
                                        <button type="button" class="btn btn-sm" data-redeem-rec="${r.id}" data-rec-saldo="${r.amount_cents - r.paid_cents}">Voucher</button>`
                     : ''}
                                 ${['pendente', 'parcial', 'atrasado'].includes(r.status) && r.amount_cents > r.paid_cents
                     ? `<button type="button" class="btn btn-sm" data-pix-rec="${r.id}" data-pix-customer="${r.customer_id}">Cobrar via Pix</button>` : ''}
-                                ${(r.status === 'pago' || r.status === 'parcial') && r.paid_cents > 0
+                                ${r.status !== 'cancelado' && r.paid_cents > 0
                     ? `<button type="button" class="btn btn-sm" data-receipt-rec="${r.id}">Recibo</button>`
                     : ''}
                               </div>
@@ -284,12 +286,7 @@ export async function renderFinancePage(container, router) {
             if (selectedBookingId !== null) {
                 const dre = await apiRequest('GET', `/api/bookings/${selectedBookingId}/dre`);
                 dreBlock = `
-          <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-label">Receita Bruta</div><div class="kpi-value">${formatMoney(dre.gross_revenue_cents)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Custo Fornecedor</div><div class="kpi-value">${formatMoney(dre.supplier_cost_cents)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Taxas + Comissão</div><div class="kpi-value">${formatMoney(dre.payment_fees_cents + dre.commission_cents)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Lucro Líquido (${escapeHtml(dre.net_margin_pct)}%)</div><div class="kpi-value text-success">${formatMoney(dre.net_profit_cents)}</div></div>
-          </div>
+          ${dreCardsHtml(dre)}
           <div class="table-wrap" style="margin-bottom:14px">
             <table class="data-table">
               <tbody>
@@ -329,7 +326,7 @@ export async function renderFinancePage(container, router) {
         <div class="kpi-card">
           <div class="kpi-label">Caixa Líquido Realizado</div>
           <div class="kpi-value ${cashflow.net_cash_position_cents >= 0 ? 'text-success' : 'text-danger'}">${formatMoney(cashflow.net_cash_position_cents)}</div>
-          <div class="kpi-sub">Recebido: ${formatMoney(cashflow.receivables.total_received_cents)}</div>
+          <div class="kpi-sub">Recebido: ${formatMoney(cashflow.receivables.total_received_cents)} | Devolvido: ${formatMoney(cashflow.refunds_paid_cents)} | Taxas: ${formatMoney(cashflow.receivables.total_payment_fees_cents)}</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Contas a Receber</div>
@@ -424,8 +421,8 @@ export async function renderFinancePage(container, router) {
                 <option value="pix">pix</option><option value="cartao_credito">cartao_credito</option><option value="boleto">boleto</option><option value="transferencia">transferencia</option><option value="faturado_pj">faturado_pj</option><option value="credito_carteira">credito_carteira</option>
               </select>
             </div>
-            <div class="field"><label>1º Vencimento</label><input class="input" name="first_due_date" type="date" value="${new Date().toISOString().slice(0, 10)}" required /></div>
-            <div class="field"><label>Taxa Meio Pgto (%)</label><input class="input" name="fee_pct" type="number" step="0.1" min="0" max="20" value="0" /></div>
+            <div class="field"><label>1º Vencimento</label><input class="input" name="first_due_date" type="date" value="${todayIso()}" required /></div>
+            <div class="field"><label>Taxa Meio Pgto (%)</label><input class="input" name="fee_pct" type="number" step="0.01" min="0" max="20" placeholder="Automática: 3,2 no cartão" /></div>
           </form>
         `,
                 footerHtml: `<button class="btn" type="button" id="m-c">Cancelar</button><button class="btn btn-primary" type="submit" form="f-fin-gen-rec">Gerar Parcelas</button>`,
@@ -439,7 +436,7 @@ export async function renderFinancePage(container, router) {
                                 num_installments: Number(fd.get('num_installments')),
                                 method: String(fd.get('method')),
                                 first_due_date: String(fd.get('first_due_date')),
-                                fee_pct: Number(fd.get('fee_pct')),
+                                fee_pct: fd.get('fee_pct') ? Number(fd.get('fee_pct')) : undefined,
                             });
                             closeOverlay();
                             showToast('Parcelamento criado', 'success');
@@ -467,7 +464,7 @@ export async function renderFinancePage(container, router) {
               <div class="field"><label>Valor R$ (saldo restante: ${formatMoney(saldo)})</label><input class="input" name="amount" value="${(saldo / 100).toFixed(2)}" /></div>
               <div class="field"><label>Meio de Pagamento</label>
                 <select class="input" name="method">
-                  <option value="">Manter da parcela</option>
+                  <option value="">Manter da parcela (${escapeHtml(el.dataset.recMethod)})</option>
                   <option value="pix">pix</option>
                   <option value="cartao_credito">cartao_credito</option>
                   <option value="boleto">boleto</option>
@@ -598,90 +595,9 @@ export async function renderFinancePage(container, router) {
             void draw();
         });
         container.querySelector('#btn-print-dre')?.addEventListener('click', () => window.print());
-        container.querySelector('#btn-dre-cancel')?.addEventListener('click', async () => {
-            if (selectedBookingId === null)
-                return;
-            const bId = selectedBookingId;
-            let preview;
-            try {
-                preview = await apiRequest('GET', `/api/bookings/${bId}/cancel-preview`);
-            }
-            catch (error) {
-                showToast(error instanceof Error ? error.message : 'Não foi possível calcular o cancelamento.', 'error');
-                return;
-            }
-            openModal({
-                title: 'Revisar cancelamento',
-                bodyHtml: `
-          <form id="f-dre-cancel" class="form-grid">
-            <div id="cancel-impact" class="impact-preview" aria-live="polite"></div>
-            <div class="field" style="grid-column:1/-1"><label for="cancel-reason">Motivo do cancelamento</label>
-              <input class="input" id="cancel-reason" name="reason" minlength="5" aria-describedby="cancel-reason-error" required />
-              <p id="cancel-reason-error" class="field-error" aria-live="polite"></p></div>
-            <div class="field"><label for="cancel-refund">Como devolver o saldo</label>
-              <select class="input" id="cancel-refund" name="refund_mode">
-                <option value="credito">Crédito na Carteira</option>
-                <option value="reembolso">Reembolso Financeiro</option>
-              </select>
-            </div>
-            <div class="field"><label for="cancel-penalty">Multa ajustada em reais (opcional)</label>
-              <input class="input" id="cancel-penalty" name="override_penalty" inputmode="decimal" aria-describedby="cancel-penalty-error" />
-              <p id="cancel-penalty-error" class="field-error" aria-live="polite"></p></div>
-          </form>
-        `,
-                footerHtml: `<button class="btn" type="button" id="m-c">Voltar</button><button class="btn btn-danger" type="submit" form="f-dre-cancel">Confirmar Cancelamento</button>`,
-                onMount(box) {
-                    const reason = box.querySelector('#cancel-reason');
-                    const penalty = box.querySelector('#cancel-penalty');
-                    const mode = box.querySelector('#cancel-refund');
-                    const validate = (announceReason = true) => {
-                        const goodReason = reason.value.trim().length >= 5;
-                        const raw = penalty.value.trim();
-                        const goodPenalty = !raw || /^\d+(?:[.,]\d{1,2})?$/.test(raw);
-                        const amount = raw && goodPenalty ? parseMoneyToCents(raw) : preview.penalty_cents;
-                        if (announceReason) {
-                            box.querySelector('#cancel-reason-error').textContent = goodReason ? '' : 'Informe um motivo com pelo menos cinco caracteres.';
-                            reason.setAttribute('aria-invalid', String(!goodReason));
-                        }
-                        box.querySelector('#cancel-penalty-error').textContent = goodPenalty ? '' : 'Use um valor como 150,00.';
-                        const returned = Math.max(0, preview.total_paid_cents - amount);
-                        box.querySelector('#cancel-impact').innerHTML = `<div><span>Valor recebido</span><strong class="money">${formatMoney(preview.total_paid_cents)}</strong></div>
-              <div><span>Multa aplicada</span><strong class="money">${formatMoney(amount)}</strong></div>
-              <div><span>${mode.value === 'credito' ? 'Crédito ao cliente' : 'Valor a devolver'}</span><strong class="money">${formatMoney(returned)}</strong></div>
-              <div><span>Comissão a cancelar</span><strong class="money">${formatMoney(preview.commission_cancelled_cents)}</strong></div>`;
-                        return goodReason && goodPenalty;
-                    };
-                    validate(false);
-                    reason.addEventListener('blur', () => validate());
-                    reason.addEventListener('input', () => validate());
-                    penalty.addEventListener('input', () => validate(false));
-                    mode.addEventListener('change', () => validate(false));
-                    box.querySelector('#m-c')?.addEventListener('click', closeOverlay);
-                    box.querySelector('#f-dre-cancel')?.addEventListener('submit', async (ev) => {
-                        ev.preventDefault();
-                        if (!validate())
-                            return;
-                        const fd = new FormData(ev.currentTarget);
-                        const ovRaw = String(fd.get('override_penalty') ?? '').trim();
-                        try {
-                            const res = await apiRequest('POST', `/api/bookings/${bId}/cancel`, {
-                                reason: String(fd.get('reason')),
-                                refund_mode: String(fd.get('refund_mode')),
-                                override_penalty_cents: ovRaw ? parseMoneyToCents(ovRaw) : undefined,
-                                as_of_date: preview.as_of_date,
-                                expected_paid_cents: preview.total_paid_cents,
-                                expected_penalty_cents: ovRaw ? parseMoneyToCents(ovRaw) : preview.penalty_cents,
-                            });
-                            closeOverlay();
-                            showToast(`Cancelada! Multa: ${formatMoney(res.cancellation_summary.penalty_cents)} | Crédito: ${formatMoney(res.cancellation_summary.credit_issued_cents)}`, 'info');
-                            await draw();
-                        }
-                        catch (err) {
-                            showToast(err instanceof Error ? err.message : 'Erro ao cancelar', 'error');
-                        }
-                    });
-                },
-            });
+        container.querySelector('#btn-dre-cancel')?.addEventListener('click', () => {
+            if (selectedBookingId !== null)
+                void openBookingCancellation(selectedBookingId, draw);
         });
         container.querySelectorAll('[data-redeem-rec]').forEach((btn) => {
             btn.addEventListener('click', () => {

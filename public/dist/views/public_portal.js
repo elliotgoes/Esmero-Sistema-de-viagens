@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { bindPixPanel, pixPanel } from '../pix.js';
-import { buildWhatsAppUrl, escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, showToast, statusBadge, } from '../ui.js';
+import { buildWhatsAppUrl, escapeHtml, formatDate, formatDateTime, formatDocument, formatMoney, proposalTotalsHtml, showToast, statusBadge, } from '../ui.js';
 export function agencyMetaHtml(agency) {
     const parts = [];
     if (agency.cnpj)
@@ -19,7 +19,7 @@ function publicTables(root) {
         if (!labels.length)
             continue;
         table.setAttribute('role', 'table');
-        for (const group of table.querySelectorAll('thead, tbody'))
+        for (const group of table.querySelectorAll('thead, tbody, tfoot'))
             group.setAttribute('role', 'rowgroup');
         for (const header of table.querySelectorAll('th'))
             header.scope = 'col';
@@ -30,7 +30,7 @@ function publicTables(root) {
                 if (cell.tagName !== 'TD')
                     continue;
                 cell.setAttribute('role', 'cell');
-                if (cell.colSpan === 1)
+                if (cell.colSpan === 1 && !row.closest('tfoot'))
                     cell.dataset.label = labels[index] ?? '';
             }
         }
@@ -120,10 +120,11 @@ export async function renderPublicProposalPage(container, token) {
                         <td>${statusBadge(it.service_type)}</td>
                         <td>${escapeHtml(it.description)}</td>
                         <td class="text-right mono">${it.quantity}</td>
-                        <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents)}</strong></td>
+                        <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents + it.discount_cents)}</strong></td>
                       </tr>`)
                 .join('')}
                 </tbody>
+                ${proposalTotalsHtml(p)}
               </table>
             </div>
 

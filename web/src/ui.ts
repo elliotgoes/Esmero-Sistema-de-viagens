@@ -154,22 +154,48 @@ export function formatMoney(cents: unknown, currency = 'BRL'): string {
   }
 }
 
+/** Lê reais como 1.500, 1.500,00, 1500,5 ou 1500.00. Texto que não é valor vira erro, nunca R$ 0,00. */
 export function parseMoneyToCents(raw: string): number {
-  const trimmed = raw.trim();
-  if (!trimmed) return 0;
-  // Aceita 1.234,56 ou 1234.56
-  const normalized = trimmed.includes(',')
-    ? trimmed.replace(/\./g, '').replace(',', '.')
-    : trimmed;
-  const val = Number(normalized);
-  if (Number.isNaN(val)) return 0;
-  return Math.round(val * 100);
+  const text = raw.replace(/R\$|\s/g, '');
+  if (!text) return 0;
+  const grouped = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(text);
+  if (!grouped && !/^-?\d+([.,]\d{1,2})?$/.test(text)) {
+    throw new Error(`"${raw.trim()}" não é um valor em reais. Escreva como 1.500,00.`);
+  }
+  return Math.round(Number((grouped ? text.replace(/\./g, '') : text).replace(',', '.')) * 100);
 }
 
+/** Lê um percentual com vírgula ou ponto: 7,5 ou 7.5%. */
+export function parsePercent(raw: string): number {
+  const text = raw.replace(/[%\s]/g, '').replace(',', '.');
+  if (!text || Number.isNaN(Number(text))) {
+    throw new Error(`"${raw.trim()}" não é um percentual. Escreva como 7,5.`);
+  }
+  return Number(text);
+}
+
+/** Mesmas contas de src/money.ts: a prévia na tela dá o mesmo centavo que o servidor grava. */
+export function pctOfCents(cents: number, pct: number): number {
+  return Math.round((cents * Math.round(pct * 10_000)) / 1_000_000);
+}
+
+export function convertCents(cents: number, rate: number): number {
+  return Math.round((cents * Math.round(rate * 1_000_000)) / 1_000_000);
+}
+
+const BUSINESS_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
+/** Dia corrente em Brasília, o mesmo que o servidor usa. */
+export function todayIso(): string {
+  return BUSINESS_DAY.format(new Date());
+}
+
+/** Data pura fica como está; um instante gravado em UTC mostra o dia de Brasília. */
 export function formatDate(iso: unknown): string {
   if (!iso || typeof iso !== 'string') return '-';
-  const datePart = iso.slice(0, 10);
-  const parts = datePart.split('-');
+  const moment = new Date(iso);
+  const hasTime = iso.length > 10 && !iso.endsWith('T00:00:00.000Z') && !Number.isNaN(moment.getTime());
+  const parts = (hasTime ? BUSINESS_DAY.format(moment) : iso.slice(0, 10)).split('-');
   if (parts.length !== 3) return iso;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
@@ -179,6 +205,19 @@ export function formatDateTime(iso: unknown): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString('pt-BR');
+}
+
+/** Rodapé da lista de serviços de uma proposta: subtotal, desconto e total fecham com as linhas acima. */
+export function proposalTotalsHtml(proposal: {
+  subtotal_sell_cents: number;
+  discount_cents: number;
+  total_sell_cents: number;
+}): string {
+  const row = (label: string, cents: number) =>
+    `<tr><td colspan="3"><strong>${label}</strong></td><td class="text-right mono"><strong>${formatMoney(cents)}</strong></td></tr>`;
+  return `<tfoot>${
+    proposal.discount_cents > 0 ? row('Subtotal', proposal.subtotal_sell_cents) + row('Desconto', -proposal.discount_cents) : ''
+  }${row('Total', proposal.total_sell_cents)}</tfoot>`;
 }
 
 export function formatDocument(doc: unknown): string {

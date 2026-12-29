@@ -1,5 +1,5 @@
 import { apiDownload, apiRequest } from '../api.js';
-import { closeOverlay, escapeHtml, formatDate, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge } from '../ui.js';
+import { closeOverlay, escapeHtml, formatDate, formatMoney, openModal, parseMoneyToCents, showToast, statusBadge, todayIso } from '../ui.js';
 function errorMessage(error) {
     return error instanceof Error ? error.message : 'Não foi possível concluir.';
 }
@@ -20,8 +20,8 @@ export function bankView() {
         root.innerHTML = `
       <section class="card"><div class="card-header"><h2 class="card-title">Contas bancárias</h2>
         <button class="btn ${accounts.length ? '' : 'btn-primary'}" type="button" id="bank-add">Cadastrar conta</button></div>
-        ${accounts.length ? `<div class="kpi-grid">${accounts.map((a) => `<div class="kpi-card"><span class="kpi-label">${escapeHtml(a.name)}</span><strong class="kpi-value money">${formatMoney(a.balance_cents)}</strong>
-          <span class="kpi-sub">Saldo conciliado</span></div>`).join('')}</div>` :
+        ${accounts.length ? `<div class="kpi-grid">${accounts.map((a) => `<div class="kpi-card"><div class="kpi-label">${escapeHtml(a.name)}</div><div class="kpi-value">${formatMoney(a.balance_cents)}</div>
+          <div class="kpi-sub">Saldo conciliado</div></div>`).join('')}</div>` :
             '<p class="empty-state">Cadastre uma conta para importar o primeiro extrato.</p>'}
       </section>
       ${accounts.length ? `<section class="card"><h2 class="card-title">Conciliar extrato</h2>
@@ -58,13 +58,9 @@ export function bankView() {
                         const form = new FormData(event.currentTarget);
                         try {
                             const payload = Object.fromEntries(form);
-                            const raw = String(payload.balance ?? '').trim();
-                            if (raw && !/^-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw)) {
-                                throw new Error('Informe um valor como 150,00.');
-                            }
                             const created = await apiRequest('POST', '/api/finance/bank-accounts', {
                                 name: payload.name, bank_code: payload.bank_code, agency_number: payload.agency_number,
-                                account_number: payload.account_number, initial_balance_cents: raw ? parseMoneyToCents(raw) : 0,
+                                account_number: payload.account_number, initial_balance_cents: parseMoneyToCents(String(payload.balance ?? '')),
                             });
                             accountId = created.id;
                             page = 1;
@@ -197,8 +193,7 @@ export function bankView() {
     return refresh;
 }
 export function fiscalView() {
-    const now = new Date();
-    let month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    let month = todayIso().slice(0, 7);
     return async (root) => {
         root.innerHTML = `<section class="card"><h2 class="card-title">Resumo fiscal para NFS-e</h2>
       <div class="field"><label for="fiscal-month">Mês dos pagamentos</label>
@@ -213,9 +208,10 @@ export function fiscalView() {
                 if (requested !== month)
                     return;
                 result.innerHTML = `<div class="kpi-grid">${[
-                    ['Receita bruta recebida', data.gross_revenue_cents], ['Repasses pagos', data.supplier_transfers_cents],
+                    ['Receita bruta recebida', data.gross_revenue_cents], ['Reembolsos pagos ao cliente', data.refunds_cents],
+                    ['Repasses pagos', data.supplier_transfers_cents],
                     ['Base operacional de intermediação', data.intermediation_base_cents],
-                ].map(([label, value]) => `<div class="kpi-card"><span class="kpi-label">${label}</span><strong class="kpi-value money">${formatMoney(Number(value))}</strong></div>`).join('')}</div>
+                ].map(([label, value]) => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${formatMoney(Number(value))}</div></div>`).join('')}</div>
         <p>Resumo por regime de caixa para conferência com os documentos fiscais.</p>
         <div class="btn-group"><button class="btn btn-primary" type="button" data-fiscal-export="csv">Baixar CSV</button>
           <button class="btn" type="button" data-fiscal-export="json">Baixar JSON</button></div>`;

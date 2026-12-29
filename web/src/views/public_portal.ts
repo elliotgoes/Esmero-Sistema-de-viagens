@@ -7,6 +7,7 @@ import {
   formatDateTime,
   formatDocument,
   formatMoney,
+  proposalTotalsHtml,
   showToast,
   statusBadge,
   type AgencySettingsDto,
@@ -44,6 +45,7 @@ interface PublicProposalResponse {
     service_type: string;
     description: string;
     quantity: number;
+    discount_cents: number;
     sell_brl_cents: number;
   }>;
   itinerary: Array<{
@@ -165,7 +167,7 @@ function publicTables(root: HTMLElement): void {
     const labels = Array.from(table.querySelectorAll('thead th'), (th) => th.textContent ?? '');
     if (!labels.length) continue;
     table.setAttribute('role', 'table');
-    for (const group of table.querySelectorAll('thead, tbody')) group.setAttribute('role', 'rowgroup');
+    for (const group of table.querySelectorAll('thead, tbody, tfoot')) group.setAttribute('role', 'rowgroup');
     for (const header of table.querySelectorAll('th')) header.scope = 'col';
     for (const row of table.rows) {
       row.setAttribute('role', 'row');
@@ -173,7 +175,7 @@ function publicTables(root: HTMLElement): void {
         const cell = row.cells[index]!;
         if (cell.tagName !== 'TD') continue;
         cell.setAttribute('role', 'cell');
-        if (cell.colSpan === 1) cell.dataset.label = labels[index] ?? '';
+        if (cell.colSpan === 1 && !row.closest('tfoot')) cell.dataset.label = labels[index] ?? '';
       }
     }
   }
@@ -273,11 +275,12 @@ export async function renderPublicProposalPage(
                         <td>${statusBadge(it.service_type)}</td>
                         <td>${escapeHtml(it.description)}</td>
                         <td class="text-right mono">${it.quantity}</td>
-                        <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents)}</strong></td>
+                        <td class="text-right mono"><strong>${formatMoney(it.sell_brl_cents + it.discount_cents)}</strong></td>
                       </tr>`,
                     )
                     .join('')}
                 </tbody>
+                ${proposalTotalsHtml(p)}
               </table>
             </div>
 

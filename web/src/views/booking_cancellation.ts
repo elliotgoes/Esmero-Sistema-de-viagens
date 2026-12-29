@@ -33,8 +33,8 @@ export async function openBookingCancellation(bookingId: number, refresh: () => 
           <option value="credito">Crédito na carteira</option><option value="reembolso">Reembolso financeiro</option>
         </select></div>
       <div class="field"><label for="booking-cancel-penalty">Multa ajustada em reais (opcional)</label>
-        <input class="input" id="booking-cancel-penalty" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?"
-          title="Use um valor como 150,00" /></div>
+        <input class="input" id="booking-cancel-penalty" inputmode="decimal"
+          pattern="[0-9]+([.,][0-9]{1,2})?|[1-9][0-9]{0,2}([.][0-9]{3})+(,[0-9]{1,2})?" title="Use um valor como 1.500,00" /></div>
     </form>`,
     footerHtml: '<button class="btn" type="button" id="booking-cancel-back">Voltar</button>' +
       '<button class="btn btn-danger" type="submit" form="booking-cancel-form">Confirmar cancelamento</button>',

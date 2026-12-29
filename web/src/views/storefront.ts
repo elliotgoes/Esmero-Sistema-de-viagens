@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { bindPixPanel, pixPanel } from '../pix.js';
-import { buildWhatsAppUrl, escapeHtml, formatDate, formatMoney, type AgencySettingsDto } from '../ui.js';
+import { buildWhatsAppUrl, escapeHtml, formatDate, formatMoney, pctOfCents, type AgencySettingsDto } from '../ui.js';
 import { agencyMetaHtml, packageTerms } from './public_portal.js';
 
 interface PublicPackage {
@@ -209,7 +209,7 @@ export async function renderPublicPackagePage(container: HTMLElement, id: string
         seats >= 1 &&
         Number.isSafeInteger(subtotal);
       const discount = pkg.discount_tiers.reduce((best, tier) => seats >= tier.min_pax ? Math.max(best, tier.discount_pct) : best, 0);
-      return { seats, children, valid, discount, total: valid ? subtotal - Math.round(subtotal * (discount / 100)) : 0 };
+      return { seats, children, valid, discount, total: valid ? subtotal - pctOfCents(subtotal, discount) : 0 };
     };
     const refresh = () => {
       const values = calculate();
