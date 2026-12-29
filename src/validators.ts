@@ -67,6 +67,18 @@ export function assertIsoDate(value: unknown, field: string): string {
   return str;
 }
 
+/** Momento de um pagamento: só o dia (gravado ao meio-dia UTC, mesmo dia no Brasil) ou data e hora ISO. */
+export function assertPaymentMoment(value: unknown, field: string): string {
+  const str = assertNonEmpty(value, field);
+  const day = assertIsoDate(str.slice(0, 10), field);
+  if (str === day) return `${day}T12:00:00.000Z`;
+  const parsed = new Date(str);
+  if (str[10] !== 'T' || Number.isNaN(parsed.getTime())) {
+    throw new ValidationError(`Data inválida em '${field}', use YYYY-MM-DD ou data e hora ISO`);
+  }
+  return parsed.toISOString();
+}
+
 export function assertPositiveInt(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
     throw new ValidationError(`Campo '${field}' deve ser inteiro positivo`);
@@ -115,8 +127,12 @@ export function addMonthsIso(isoDate: string, months: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/** Fuso das datas de negócio: vencimento, validade, multa e fechamento do mês. */
+const BUSINESS_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
+/** Dia corrente em Brasília; em UTC, das 21h à meia-noite já seria amanhã. */
+export function todayIso(now = new Date()): string {
+  return BUSINESS_DAY.format(now);
 }
 
 export function nowIso(): string {

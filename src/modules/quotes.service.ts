@@ -7,7 +7,8 @@ import {
   PolicyViolationError,
   ValidationError,
 } from '../errors.ts';
-import { runInImmediateTransaction, runInTransaction } from '../database.ts';
+import { refreshPromoUsage, runInImmediateTransaction, runInTransaction } from '../database.ts';
+import { formatBrl, pctOfCents, splitCents } from '../money.ts';
 import { assertRole } from '../security.ts';
 import {
   createOrReuseShareLink,
@@ -89,8 +90,7 @@ export class QuotesService {
     const row = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS max_id FROM quotes').get() as {
       max_id: number;
     };
-    const year = new Date().getUTCFullYear();
-    return `COT-${year}-${String(row.max_id + 1).padStart(4, '0')}`;
+    return `COT-${todayIso().slice(0, 4)}-${String(row.max_id + 1).padStart(4, '0')}`;
   }
 
   createQuote(ctx: RequestContext, input: CreateQuoteInput): Record<string, unknown> {
@@ -191,6 +191,7 @@ export class QuotesService {
       ...quote,
       items,
       itinerary,
+      manual_discount_pct: this.manualDiscountPct({ ...quote, items }),
       client_feedback: clientFeedback,
       active_share_link: activeShareLink,
     };
@@ -250,13 +251,74 @@ export class QuotesService {
           bestPct = Number(tier.discount_pct);
         }
       }
-      return bestPct > 0 ? Math.round(grossBeforeQuoteDiscount * (bestPct / 100)) : 0;
+      return pctOfCents(grossBeforeQuoteDiscount, bestPct);
     } catch {
       return 0;
     }
   }
 
-  private recalculateQuoteTotals(quoteId: number, extraQuoteDiscountCents?: number): void {
+  /** Valor do cupom sobre o subtotal atual; abaixo do pedido mínimo ele fica anexado, mas vale zero. */
+  private computePromoDiscountCents(quote: Record<string, unknown>, grossBeforeQuoteDiscount: number): number {
+    if (!quote.promo_code) return 0;
+    const promo = this.db
+      .prepare('SELECT discount_type, discount_value, min_total_cents FROM promo_codes WHERE code = ?')
+      .get(String(quote.promo_code));
+    if (!promo || grossBeforeQuoteDiscount < Number(promo.min_total_cents)) return 0;
+    const value = Number(promo.discount_value);
+    return Math.min(
+      grossBeforeQuoteDiscount,
+      promo.discount_type === 'percent' ? pctOfCents(grossBeforeQuoteDiscount, value) : value,
+    );
+  }
+
+  /** Percentual concedido pelo consultor (desconto de item e extra); faixa do pacote e cupom não contam na alçada. */
+  private manualDiscountPct(quote: Record<string, unknown>): number {
+    const grossCatalog = Number(quote.subtotal_sell_cents);
+    if (grossCatalog <= 0) return 0;
+    const given = (quote.items as Record<string, unknown>[]).reduce(
+      (sum, it) => sum + Number(it.discount_cents),
+      Number(quote.manual_discount_cents),
+    );
+    return Math.min(100, Number(((given / grossCatalog) * 100).toFixed(2)));
+  }
+
+  /** Um rascunho pode ser compartilhado sem passar pelo envio, então a alçada é conferida também no aceite. */
+  private exceedsConsultantLimit(quote: Record<string, unknown>): boolean {
+    const consultant = this.db
+      .prepare('SELECT max_discount_pct FROM users WHERE id = ?')
+      .get(Number(quote.consultant_id));
+    return this.manualDiscountPct(quote) > Number(consultant?.max_discount_pct ?? 0);
+  }
+
+  private getPromoCode(code: string): Record<string, unknown> | undefined {
+    return this.db.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code);
+  }
+
+  /** Motivo que impede o cupom de entrar em uma cotação hoje, ou null se ele está disponível. */
+  private promoBlockReason(promo: Record<string, unknown>): string | null {
+    const label = `Promo code '${String(promo.code)}'`;
+    const today = todayIso();
+    if (Number(promo.active) !== 1) return `${label} está inativo`;
+    if (promo.valid_from && today < String(promo.valid_from)) return `${label} ainda não está vigente`;
+    if (promo.valid_until && today > String(promo.valid_until)) {
+      return `${label} expirado em ${String(promo.valid_until)}`;
+    }
+    if (promo.max_uses !== null && Number(promo.used_count) >= Number(promo.max_uses)) {
+      return `${label} atingiu o limite máximo de utilizações`;
+    }
+    return null;
+  }
+
+  /** O cupom de uma proposta em aberto segue na revisão; o de uma encerrada só volta se ainda puder ser usado. */
+  private promoForRevision(quote: Record<string, unknown>): string | null {
+    const promo = quote.promo_code ? this.getPromoCode(String(quote.promo_code)) : undefined;
+    if (!promo) return null;
+    const closed = quote.status === QuoteStatuses.REJEITADA || quote.status === QuoteStatuses.EXPIRADA;
+    return closed && this.promoBlockReason(promo) ? null : String(promo.code);
+  }
+
+  /** Refaz o total a partir dos itens: faixa do pacote e cupom são recalculados e somados ao desconto extra guardado. */
+  private recalculateQuoteTotals(quoteId: number): void {
     const items = this.db
       .prepare('SELECT * FROM quote_items WHERE quote_id = ?')
       .all(quoteId) as Record<string, unknown>[];
@@ -276,24 +338,17 @@ export class QuotesService {
       itemDiscountSum += Number(item.discount_cents);
     }
 
-    const tierDiscountCents = this.computePackageTierDiscountCents(quote, grossBeforeQuoteDiscount);
-    const promoDiscountCents = Number(quote.promo_discount_cents ?? 0);
-    const autoQuoteDiscount = Math.min(
+    const promoDiscount = this.computePromoDiscountCents(quote, grossBeforeQuoteDiscount);
+    const quoteDiscount = Math.min(
       grossBeforeQuoteDiscount,
-      tierDiscountCents + promoDiscountCents,
+      this.computePackageTierDiscountCents(quote, grossBeforeQuoteDiscount) +
+        promoDiscount +
+        Number(quote.manual_discount_cents),
     );
 
-    const quoteExtraDiscount =
-      extraQuoteDiscountCents !== undefined
-        ? Math.min(grossBeforeQuoteDiscount, extraQuoteDiscountCents + promoDiscountCents)
-        : Math.min(
-            grossBeforeQuoteDiscount,
-            Math.max(autoQuoteDiscount, Number(quote.discount_cents) - itemDiscountSum),
-          );
-
     const grossCatalogValue = grossBeforeQuoteDiscount + itemDiscountSum;
-    const totalSell = Math.max(0, grossBeforeQuoteDiscount - quoteExtraDiscount);
-    const totalDiscount = itemDiscountSum + quoteExtraDiscount;
+    const totalSell = grossBeforeQuoteDiscount - quoteDiscount;
+    const totalDiscount = itemDiscountSum + quoteDiscount;
     const discountPct =
       grossCatalogValue > 0 ? Number(((totalDiscount / grossCatalogValue) * 100).toFixed(2)) : 0;
     const estimatedMargin = totalSell - subtotalCost;
@@ -301,7 +356,7 @@ export class QuotesService {
     this.db
       .prepare(
         `UPDATE quotes
-         SET subtotal_cost_cents = ?, subtotal_sell_cents = ?, discount_cents = ?, discount_pct = ?, total_sell_cents = ?, estimated_margin_cents = ?, updated_at = ?
+         SET subtotal_cost_cents = ?, subtotal_sell_cents = ?, discount_cents = ?, discount_pct = ?, promo_discount_cents = ?, total_sell_cents = ?, estimated_margin_cents = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -309,6 +364,7 @@ export class QuotesService {
         grossCatalogValue,
         totalDiscount,
         discountPct,
+        promoDiscount,
         totalSell,
         estimatedMargin,
         nowIso(),
@@ -358,7 +414,7 @@ export class QuotesService {
     const totalOrigCents = unitCostOrig * quantity;
     const fxConv = this.catalog.convertToBrl(currency, totalOrigCents);
     const costBrl = fxConv.total_brl_cents;
-    const grossSell = Math.round(costBrl * (1 + markupPct / 100)) + fixedFee;
+    const grossSell = costBrl + pctOfCents(costBrl, markupPct) + fixedFee;
     if (itemDiscount > grossSell) {
       throw new ValidationError('Desconto do item não pode superar o preço bruto do item');
     }
@@ -476,22 +532,14 @@ export class QuotesService {
         ? assertNonNegativeInt(extraDiscountCents, 'extra_discount_cents')
         : undefined;
 
-    this.recalculateQuoteTotals(quoteId, extra);
+    if (extra !== undefined) {
+      this.db.prepare('UPDATE quotes SET manual_discount_cents = ? WHERE id = ?').run(extra, quoteId);
+    }
+    this.recalculateQuoteTotals(quoteId);
     const updated = this.getQuoteById(quoteId);
-    const updatedItems = updated.items as Record<string, unknown>[];
-    const grossAfterItems = updatedItems.reduce(
-      (sum, it) => sum + Number(it.sell_brl_cents ?? 0),
-      0,
-    );
-    const tierDiscount = this.computePackageTierDiscountCents(updated, grossAfterItems);
-    const promoDiscount = Number(updated.promo_discount_cents ?? 0);
-    const manualDiscount = Math.max(0, Number(updated.discount_cents) - promoDiscount - tierDiscount);
-    const grossCatalog = Number(updated.subtotal_sell_cents ?? 0);
-    const manualDiscountPct =
-      grossCatalog > 0 ? Number(((manualDiscount / grossCatalog) * 100).toFixed(2)) : 0;
 
     const needsApproval =
-      manualDiscountPct > ctx.user.max_discount_pct && updated.discount_approved_by === null;
+      this.manualDiscountPct(updated) > ctx.user.max_discount_pct && updated.discount_approved_by === null;
     const nextStatus = needsApproval
       ? QuoteStatuses.AGUARDANDO_APROVACAO
       : QuoteStatuses.ENVIADA;
@@ -567,6 +615,7 @@ export class QuotesService {
     this.db
       .prepare('UPDATE quotes SET status = ?, rejection_reason = ?, updated_at = ? WHERE id = ?')
       .run(QuoteStatuses.REJEITADA, cleanReason, nowIso(), quoteId);
+    if (quote.promo_code) refreshPromoUsage(this.db, String(quote.promo_code));
 
     recordAudit(this.db, {
       actorId: ctx.user.id,
@@ -584,6 +633,9 @@ export class QuotesService {
     if (oldQuote.status === QuoteStatuses.CONVERTIDA || oldQuote.status === QuoteStatuses.SUBSTITUIDA) {
       throw new ConflictError(`Cotação '${oldQuote.status}' não pode gerar revisão`);
     }
+    const today = todayIso();
+    const validUntil = String(oldQuote.valid_until) < today ? addDaysIso(today, 7) : String(oldQuote.valid_until);
+    const promoCode = this.promoForRevision(oldQuote);
 
     const newId = runInTransaction(this.db, () => {
       const now = nowIso();
@@ -597,8 +649,8 @@ export class QuotesService {
       const res = this.db
         .prepare(
           `INSERT INTO quotes
-           (code, version, parent_quote_id, customer_id, consultant_id, package_id, cost_center_code, title, destination, country, is_international, departure_date, return_date, travelers_count, valid_until, status, notes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (code, version, parent_quote_id, customer_id, consultant_id, package_id, cost_center_code, title, destination, country, is_international, departure_date, return_date, travelers_count, valid_until, status, promo_code, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           newCode,
@@ -615,8 +667,9 @@ export class QuotesService {
           String(oldQuote.departure_date),
           String(oldQuote.return_date),
           Number(oldQuote.travelers_count),
-          String(oldQuote.valid_until),
+          validUntil,
           QuoteStatuses.RASCUNHO,
+          promoCode,
           (oldQuote.notes as string | null) ?? null,
           now,
           now,
@@ -667,7 +720,8 @@ export class QuotesService {
         );
       }
 
-      this.recalculateQuoteTotals(createdId, 0);
+      this.recalculateQuoteTotals(createdId);
+      if (oldQuote.promo_code) refreshPromoUsage(this.db, String(oldQuote.promo_code));
       return createdId;
     });
 
@@ -701,6 +755,7 @@ export class QuotesService {
         for (const id of ids) {
           stmt.run(QuoteStatuses.EXPIRADA, now, id);
         }
+        refreshPromoUsage(this.db);
         recordAudit(this.db, {
           actorId: ctx.user.id,
           action: 'QUOTES_EXPIRE_SWEEP',
@@ -733,10 +788,18 @@ export class QuotesService {
       );
     }
 
-    const items = quote.items as Record<string, unknown>[];
-    if (items.length === 0) {
+    const quoteItems = quote.items as Record<string, unknown>[];
+    if (quoteItems.length === 0) {
       throw new ValidationError('Cotação não possui itens');
     }
+    // O desconto da cotação sai de cada serviço na proporção do preço: a soma dos itens é o total da reserva.
+    const listedPrices = quoteItems.map((it) => Number(it.sell_brl_cents));
+    const quoteDiscount = listedPrices.reduce((sum, price) => sum + price, 0) - Number(quote.total_sell_cents);
+    const discountShares = splitCents(quoteDiscount, listedPrices);
+    const items = quoteItems.map((it, index) => {
+      const sell = Number(it.sell_brl_cents) - (discountShares[index] ?? 0);
+      return { ...it, sell_brl_cents: sell, margin_brl_cents: sell - Number(it.cost_brl_cents) } as Record<string, unknown>;
+    });
 
     // Validação corporativa (F33)
     if (quote.cost_center_code) {
@@ -756,7 +819,7 @@ export class QuotesService {
 
         if (totalSell > maxTotal && !canOverride) {
           throw new PolicyViolationError(
-            `Valor da viagem (${totalSell} cents) excede teto do centro de custo '${policy.cost_center_code}' (${maxTotal} cents)`,
+            `Valor da viagem (${formatBrl(totalSell)}) excede teto do centro de custo '${policy.cost_center_code}' (${formatBrl(maxTotal)})`,
           );
         }
         if (policy.max_flight_cents !== null && !canOverride) {
@@ -765,7 +828,7 @@ export class QuotesService {
             .reduce((acc, it) => acc + Number(it.sell_brl_cents), 0);
           if (flightSpend > Number(policy.max_flight_cents)) {
             throw new PolicyViolationError(
-              `Gasto com aéreo (${flightSpend} cents) excede teto corporativo (${policy.max_flight_cents} cents)`,
+              `Gasto com aéreo (${formatBrl(flightSpend)}) excede teto corporativo (${formatBrl(policy.max_flight_cents)})`,
             );
           }
         }
@@ -781,7 +844,7 @@ export class QuotesService {
             const dailyHotel = Math.round(hotelSpend / nights);
             if (dailyHotel > Number(policy.max_daily_hotel_cents)) {
               throw new PolicyViolationError(
-                `Diária média de hotel (${dailyHotel} cents em ${nights} noites) excede teto corporativo (${policy.max_daily_hotel_cents} cents)`,
+                `Diária média de hotel (${formatBrl(dailyHotel)} em ${nights} noites) excede teto corporativo (${formatBrl(policy.max_daily_hotel_cents)})`,
               );
             }
           }
@@ -1038,7 +1101,7 @@ export class QuotesService {
         );
       }
 
-      this.recalculateQuoteTotals(createdId, 0);
+      this.recalculateQuoteTotals(createdId);
       return createdId;
     });
 
@@ -1104,6 +1167,7 @@ export class QuotesService {
         service_type: String(it.service_type),
         description: String(it.description),
         quantity: Number(it.quantity),
+        discount_cents: Number(it.discount_cents),
         sell_brl_cents: Number(it.sell_brl_cents),
       })),
       itinerary: rawItinerary.map((d) => ({
@@ -1142,7 +1206,11 @@ export class QuotesService {
     if (String(quote.valid_until) < todayIso()) {
       throw new ConflictError(`Proposta vencida em ${String(quote.valid_until)}`);
     }
-    if (action === 'aprovar' && quote.status === QuoteStatuses.AGUARDANDO_APROVACAO) {
+    if (
+      action === 'aprovar' &&
+      (quote.status === QuoteStatuses.AGUARDANDO_APROVACAO ||
+        (quote.status === QuoteStatuses.RASCUNHO && this.exceedsConsultantLimit(quote)))
+    ) {
       throw new ConflictError('Proposta aguarda aprovação interna de desconto antes do aceite do cliente');
     }
 
@@ -1230,30 +1298,15 @@ export class QuotesService {
       throw new ValidationError('Adicione ao menos 1 item antes de aplicar promo code');
     }
 
-    const promo = this.db
-      .prepare('SELECT * FROM promo_codes WHERE code = ?')
-      .get(code) as Record<string, unknown> | undefined;
+    const promo = this.getPromoCode(code);
     if (!promo) {
       throw new NotFoundError('Promo code', code);
-    }
-    if (Number(promo.active) !== 1) {
-      throw new ConflictError(`Promo code '${code}' está inativo`);
-    }
-    const today = todayIso();
-    if (promo.valid_from && today < String(promo.valid_from)) {
-      throw new ConflictError(`Promo code '${code}' ainda não está vigente`);
-    }
-    if (promo.valid_until && today > String(promo.valid_until)) {
-      throw new ConflictError(`Promo code '${code}' expirado em ${String(promo.valid_until)}`);
     }
     if (quote.promo_code === code) {
       throw new ConflictError(`Promo code '${code}' já está aplicado nesta cotação`);
     }
-    if (promo.max_uses !== null && promo.max_uses !== undefined) {
-      if (Number(promo.used_count) >= Number(promo.max_uses)) {
-        throw new ConflictError(`Promo code '${code}' atingiu o limite máximo de utilizações`);
-      }
-    }
+    const blocked = this.promoBlockReason(promo);
+    if (blocked) throw new ConflictError(blocked);
 
     const grossBeforeQuoteDiscount = items.reduce(
       (sum, it) => sum + Number(it.sell_brl_cents ?? 0),
@@ -1262,43 +1315,22 @@ export class QuotesService {
     const minTotal = Number(promo.min_total_cents ?? 0);
     if (grossBeforeQuoteDiscount < minTotal) {
       throw new PolicyViolationError(
-        `Subtotal da cotação (${grossBeforeQuoteDiscount}) abaixo do mínimo (${minTotal}) para o promo code '${code}'`,
+        `Subtotal da cotação (${formatBrl(grossBeforeQuoteDiscount)}) abaixo do mínimo (${formatBrl(minTotal)}) para o promo code '${code}'`,
       );
     }
 
-    const promoDiscountCents =
-      promo.discount_type === 'percent'
-        ? Math.min(
-            grossBeforeQuoteDiscount,
-            Math.round(grossBeforeQuoteDiscount * (Number(promo.discount_value) / 100)),
-          )
-        : Math.min(grossBeforeQuoteDiscount, Number(promo.discount_value));
-
     runInTransaction(this.db, () => {
-      if (quote.promo_code && typeof quote.promo_code === 'string') {
-        this.db
-          .prepare(
-            'UPDATE promo_codes SET used_count = MAX(0, used_count - 1) WHERE code = ?',
-          )
-          .run(quote.promo_code);
-      }
-
-      this.db
-        .prepare('UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ?')
-        .run(Number(promo.id));
-
-      this.db
-        .prepare('UPDATE quotes SET promo_code = ?, promo_discount_cents = ?, updated_at = ? WHERE id = ?')
-        .run(code, promoDiscountCents, nowIso(), quoteId);
-
+      this.db.prepare('UPDATE quotes SET promo_code = ? WHERE id = ?').run(code, quoteId);
       this.recalculateQuoteTotals(quoteId);
+      refreshPromoUsage(this.db, code);
+      if (quote.promo_code) refreshPromoUsage(this.db, String(quote.promo_code));
 
       recordAudit(this.db, {
         actorId: ctx.user.id,
         action: 'QUOTE_APPLY_PROMO',
         entityType: 'quote',
         entityId: quoteId,
-        after: { promo_code: code, promo_discount_cents: promoDiscountCents },
+        after: { promo_code: code, promo_discount_cents: this.getQuoteById(quoteId).promo_discount_cents },
       });
     });
 

@@ -9,6 +9,8 @@ import {
   PolicyViolationError,
   ValidationError,
 } from '../errors.ts';
+import { formatBrl, pctOfCents, splitCents } from '../money.ts';
+import { PAYMENTS_SQL } from '../payments.ts';
 import { assertRole } from '../security.ts';
 import { canIssuePix, makePix } from '../pix.ts';
 import type { PaymentMethod, RequestContext } from '../types.ts';
@@ -26,6 +28,7 @@ import {
   assertNonEmpty,
   assertNonNegativeInt,
   assertNumberInRange,
+  assertPaymentMoment,
   assertPositiveInt,
   diffDaysIso,
   nowIso,
@@ -36,6 +39,17 @@ import { CatalogService } from './catalog.service.ts';
 import { WebhooksService } from './webhooks.service.ts';
 
 const VALID_METHODS = new Set<string>(Object.values(PaymentMethods));
+const MAX_INSTALLMENTS = 24;
+const CARD_FEE_PCT = 3.2;
+
+/** Taxa esperada quando ninguém informa outra: só o cartão tem custo padrão. */
+function defaultFeeCents(method: PaymentMethod, amountCents: number): number {
+  return method === PaymentMethods.CARTAO_CREDITO ? pctOfCents(amountCents, CARD_FEE_PCT) : 0;
+}
+
+/** Mês, no horário de Brasília, de um instante gravado em UTC; data sem horário continua no próprio dia. */
+const localMonthSql = (column: string) =>
+  `substr(CASE WHEN length(${column}) = 10 OR ${column} LIKE '%T00:00:00.000Z' THEN ${column} ELSE date(${column}, '-3 hours') END, 1, 7)`;
 
 export interface InstallmentInput {
   method: PaymentMethod;
@@ -95,19 +109,23 @@ export class FinanceService {
         if (!VALID_METHODS.has(inst.method)) {
           throw new ValidationError(`Meio de pagamento inválido: ${inst.method}`);
         }
+        const amount = assertPositiveInt(inst.amount_cents, 'amount_cents');
         return {
           method: inst.method,
           due_date: assertIsoDate(inst.due_date, 'due_date'),
-          amount_cents: assertPositiveInt(inst.amount_cents, 'amount_cents'),
+          amount_cents: amount,
           fee_cents:
             inst.fee_cents !== undefined
               ? assertNonNegativeInt(inst.fee_cents, 'fee_cents')
-              : 0,
+              : defaultFeeCents(inst.method, amount),
           notes: inst.notes,
         };
       });
     } else {
       const n = assertPositiveInt(input.num_installments ?? 1, 'num_installments');
+      if (n > MAX_INSTALLMENTS || n > totalSell) {
+        throw new ValidationError(`Informe de 1 a ${Math.min(MAX_INSTALLMENTS, totalSell)} parcelas.`);
+      }
       const method = input.method ?? PaymentMethods.PIX;
       if (!VALID_METHODS.has(method)) {
         throw new ValidationError(`Meio de pagamento inválido: ${method}`);
@@ -115,12 +133,7 @@ export class FinanceService {
       const firstDue = input.first_due_date
         ? assertIsoDate(input.first_due_date, 'first_due_date')
         : todayIso();
-      const feePct =
-        input.fee_pct !== undefined
-          ? assertNumberInRange(input.fee_pct, 0, 20, 'fee_pct')
-          : method === PaymentMethods.CARTAO_CREDITO
-            ? 3.2
-            : 0;
+      const feePct = input.fee_pct === undefined ? null : assertNumberInRange(input.fee_pct, 0, 20, 'fee_pct');
 
       const baseAmount = Math.floor(totalSell / n);
       const remainder = totalSell - baseAmount * n;
@@ -131,7 +144,7 @@ export class FinanceService {
           method,
           due_date: addMonthsIso(firstDue, i),
           amount_cents: amt,
-          fee_cents: Math.round(amt * (feePct / 100)),
+          fee_cents: feePct === null ? defaultFeeCents(method, amt) : pctOfCents(amt, feePct),
         });
       }
     }
@@ -139,7 +152,7 @@ export class FinanceService {
     const sumPlan = plan.reduce((acc, p) => acc + p.amount_cents, 0);
     if (sumPlan !== totalSell) {
       throw new ValidationError(
-        `Soma das parcelas (${sumPlan} cents) deve ser igual ao total da reserva (${totalSell} cents)`,
+        `Soma das parcelas (${formatBrl(sumPlan)}) deve ser igual ao total da reserva (${formatBrl(totalSell)})`,
       );
     }
 
@@ -227,18 +240,23 @@ export class FinanceService {
         : remaining;
     if (payAmount > remaining) {
       throw new ValidationError(
-        `Pagamento (${payAmount} cents) excede saldo restante da parcela (${remaining} cents)`,
+        `Pagamento (${formatBrl(payAmount)}) excede saldo restante da parcela (${formatBrl(remaining)})`,
       );
     }
 
     if (!VALID_METHODS.has(options.method)) {
       throw new ValidationError(`Meio de pagamento inválido: ${options.method}`);
     }
-    const extraFee =
-      options.fee_cents !== undefined
-        ? assertNonNegativeInt(options.fee_cents, 'fee_cents')
-        : Number(rec.fee_cents);
-    const paidAt = options.paid_at ?? nowIso();
+    // A taxa prevista se realiza na proporção do que foi pago; mudou o meio de pagamento, vale a taxa do novo meio.
+    const openAfter = remaining - payAmount;
+    const settledFee = Number(rec.settled_fee_cents);
+    const [expectedFee = 0, plannedFee = 0] = options.method === rec.method
+      ? splitCents(Number(rec.fee_cents) - settledFee, [payAmount, openAfter])
+      : [defaultFeeCents(options.method, payAmount), defaultFeeCents(options.method, openAfter)];
+    const chargedFee =
+      options.fee_cents !== undefined ? assertNonNegativeInt(options.fee_cents, 'fee_cents') : expectedFee;
+    if (chargedFee > payAmount) throw new ValidationError('A taxa não pode ser maior que o valor recebido.');
+    const paidAt = options.paid_at === undefined ? nowIso() : assertPaymentMoment(options.paid_at, 'paid_at');
 
     runInTransaction(this.db, () => {
       const nextPaid = Number(rec.paid_cents) + payAmount;
@@ -254,13 +272,14 @@ export class FinanceService {
 
       const updated = this.db
         .prepare(
-          `UPDATE receivables SET paid_cents = ?, method = ?, fee_cents = ?, status = ?, paid_at = ?, notes = ?
+          `UPDATE receivables SET paid_cents = ?, method = ?, fee_cents = ?, settled_fee_cents = ?, status = ?, paid_at = ?, notes = ?
            WHERE id = ? AND status = ? AND paid_cents = ? AND amount_cents = ?`,
         )
         .run(
           nextPaid,
           options.method,
-          extraFee,
+          settledFee + chargedFee + plannedFee,
+          settledFee + chargedFee,
           nextStatus,
           nextStatus === ReceivableStatuses.PAGO ? paidAt : null,
           mergedNotes,
@@ -280,6 +299,7 @@ export class FinanceService {
       this.db
         .prepare('UPDATE bookings SET total_paid_cents = ?, updated_at = ? WHERE id = ?')
         .run(sumRow.total_paid, nowIso(), bookingId);
+      this.bookings.refreshOpenCommission(bookingId);
 
       // Se a reserva atingiu 100% paga, libera comissão prevista
       const bookingRow = this.db
@@ -302,6 +322,7 @@ export class FinanceService {
           paid_now: payAmount,
           paid_at: paidAt,
           method: options.method,
+          fee_cents: chargedFee,
           total_paid_installment: nextPaid,
           status: nextStatus,
           ...(options.audit_extra ?? {}),
@@ -379,8 +400,9 @@ export class FinanceService {
       .all(...params) as Record<string, unknown>[];
   }
 
-  payPayable(ctx: RequestContext, payableId: number, paidAt = nowIso()): Record<string, unknown> {
+  payPayable(ctx: RequestContext, payableId: number, paidOn?: string): Record<string, unknown> {
     assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.FINANCEIRO]);
+    const paidAt = paidOn === undefined ? nowIso() : assertPaymentMoment(paidOn, 'paid_at');
     const pay = this.db.prepare('SELECT * FROM payables WHERE id = ?').get(payableId) as
       | Record<string, unknown>
       | undefined;
@@ -435,29 +457,26 @@ export class FinanceService {
   getFiscalSummary(ctx: RequestContext, month: string) {
     assertRole(ctx.user, [Roles.ADMIN, Roles.GERENTE, Roles.FINANCEIRO]);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ValidationError('Informe o mês no formato AAAA-MM.');
-    const start = assertIsoDate(month + '-01', 'mês');
-    const end = addMonthsIso(start, 1);
-    const received = this.db.prepare(
-      `WITH payments AS (
-         SELECT CAST(entity_id AS INTEGER) AS id, json_extract(after_json, '$.paid_now') AS amount,
-                COALESCE(json_extract(after_json, '$.paid_at'), created_at) AS paid_at
-         FROM audit_logs WHERE entity_type = 'receivable' AND action IN ('RECEIVABLE_PAYMENT','GIFT_VOUCHER_REDEEM')
-       ), received(amount, paid_at) AS (
-         SELECT amount, paid_at FROM payments
-         UNION ALL
-         SELECT r.paid_cents, r.paid_at FROM receivables r
-         WHERE NOT EXISTS (SELECT 1 FROM payments p WHERE p.id = r.id)
-       )
-       SELECT COALESCE(SUM(amount),0) AS total FROM received
-       WHERE paid_at >= ? AND paid_at < ?`,
-    ).get(start, end);
-    const paid = this.db.prepare(
-      "SELECT COALESCE(SUM(amount_cents),0) AS total FROM payables WHERE status = 'pago' AND paid_at >= ? AND paid_at < ?",
-    ).get(start, end);
-    const gross = Number(received?.total ?? 0);
-    const suppliers = Number(paid?.total ?? 0);
-    return { month, basis: 'caixa', gross_revenue_cents: gross, supplier_transfers_cents: suppliers,
-      intermediation_base_cents: gross - suppliers };
+    const row = this.db.prepare(
+      `SELECT
+         (SELECT COALESCE(SUM(amount_cents), 0) FROM (${PAYMENTS_SQL})
+           WHERE NOT from_wallet AND ${localMonthSql('paid_at')} = :month) AS received,
+         (SELECT COALESCE(SUM(amount_cents), 0) FROM (
+             SELECT amount_cents, processed_at AS refunded_at FROM refund_requests
+             WHERE status = 'processado' AND refund_mode = 'reembolso'
+             UNION ALL
+             SELECT b.refund_amount_cents - COALESCE((SELECT SUM(r.amount_cents) FROM refund_requests r
+               WHERE r.booking_id = b.id AND r.status = 'processado' AND r.refund_mode = 'reembolso'), 0), b.cancelled_at
+             FROM bookings b WHERE b.status = 'cancelada'
+           ) WHERE ${localMonthSql('refunded_at')} = :month) AS refunded,
+         (SELECT COALESCE(SUM(amount_cents), 0) FROM payables
+           WHERE status = 'pago' AND ${localMonthSql('paid_at')} = :month) AS suppliers`,
+    ).get({ month });
+    const gross = Number(row?.received ?? 0);
+    const refunds = Number(row?.refunded ?? 0);
+    const suppliers = Number(row?.suppliers ?? 0);
+    return { month, basis: 'caixa', gross_revenue_cents: gross, refunds_cents: refunds,
+      supplier_transfers_cents: suppliers, intermediation_base_cents: gross - refunds - suppliers };
   }
 
   markOverdueAndCheckRisk(
@@ -494,12 +513,12 @@ export class FinanceService {
 
     const atRisk = this.db
       .prepare(
-        `SELECT DISTINCT b.id AS booking_id, b.code, b.destination, b.departure_date,
-                MIN(p.due_date) AS next_supplier_due,
+        `SELECT b.id AS booking_id, b.code, b.destination, b.departure_date,
+                (SELECT MIN(due_date) FROM payables
+                  WHERE booking_id = b.id AND status IN ('pendente', 'atrasado')) AS next_supplier_due,
                 SUM(r.amount_cents - r.paid_cents) AS overdue_client_cents
          FROM bookings b
          JOIN receivables r ON r.booking_id = b.id AND r.status = 'atrasado'
-         LEFT JOIN payables p ON p.booking_id = b.id AND p.status IN ('pendente', 'atrasado')
          WHERE b.status != 'cancelada'
          GROUP BY b.id`,
       )
@@ -531,14 +550,9 @@ export class FinanceService {
       .prepare('SELECT id, commission_rate_pct FROM users WHERE id = ?')
       .get(Number(booking.consultant_id)) as { id: number; commission_rate_pct: number };
 
-    const feeRow = this.db
-      .prepare('SELECT COALESCE(SUM(fee_cents), 0) AS fees FROM receivables WHERE booking_id = ?')
-      .get(bookingId) as { fees: number };
-
-    const baseMargin =
-      Number(booking.total_sell_cents) - Number(booking.total_cost_cents) - feeRow.fees;
+    const baseMargin = this.bookings.resultBeforeCommission(bookingId).result;
     const rate = consultant.commission_rate_pct;
-    const commissionCents = baseMargin > 0 ? Math.round((baseMargin * rate) / 100) : 0;
+    const commissionCents = pctOfCents(Math.max(0, baseMargin), rate);
     const fullyPaid = Number(booking.total_paid_cents) >= Number(booking.total_sell_cents);
     const status = fullyPaid ? CommissionStatuses.LIBERADA : CommissionStatuses.PREVISTA;
     const releasedAt = fullyPaid ? nowIso() : null;
@@ -634,7 +648,8 @@ export class FinanceService {
     const penaltyCents =
       input.override_penalty_cents !== undefined
         ? assertNonNegativeInt(input.override_penalty_cents, 'override_penalty_cents')
-        : Math.round(totalSell * (penaltyRatePct / 100));
+        : pctOfCents(totalSell, penaltyRatePct);
+    if (penaltyCents > totalSell) throw new ValidationError('A multa não pode ser maior que o valor da viagem.');
 
     const settledRefunds = Number(booking.refund_amount_cents ?? 0) + Number(booking.credit_issued_cents ?? 0);
     const retained = Math.max(0, Math.min(totalPaid - settledRefunds, penaltyCents));
@@ -803,9 +818,6 @@ export class FinanceService {
 
   getBookingDre(bookingId: number): Record<string, unknown> {
     const booking = this.bookings.getBookingById(bookingId);
-    const feeRow = this.db
-      .prepare('SELECT COALESCE(SUM(fee_cents), 0) AS payment_fees FROM receivables WHERE booking_id = ?')
-      .get(bookingId) as { payment_fees: number };
     const payRow = this.db
       .prepare(
         `SELECT
@@ -820,18 +832,18 @@ export class FinanceService {
       )
       .get(bookingId) as { commission_cents: number; status: string } | undefined;
 
-    const grossRevenue = Number(booking.total_sell_cents);
-    const supplierCost = Number(booking.total_cost_cents);
-    const paymentFees = feeRow.payment_fees;
+    const { grossRevenue, refunds, supplierCost, paymentFees, result } = this.bookings.resultBeforeCommission(bookingId);
     const commission = commRow && commRow.status !== 'cancelada' ? commRow.commission_cents : 0;
-    const netProfit = grossRevenue - supplierCost - paymentFees - commission;
-    const marginPct = grossRevenue > 0 ? Number(((netProfit / grossRevenue) * 100).toFixed(2)) : 0;
+    const netProfit = result - commission;
+    const netRevenue = grossRevenue - refunds;
+    const marginPct = netRevenue > 0 ? Number(((netProfit / netRevenue) * 100).toFixed(2)) : 0;
 
     return {
       booking_id: bookingId,
       booking_code: booking.code,
       status: booking.status,
       gross_revenue_cents: grossRevenue,
+      refunds_cents: refunds,
       supplier_cost_cents: supplierCost,
       payment_fees_cents: paymentFees,
       commission_cents: commission,
@@ -848,26 +860,39 @@ export class FinanceService {
   }
 
   getCashflowSummary(): Record<string, unknown> {
-    const rec = this.db
+    const today = todayIso();
+    const received = this.db
       .prepare(
         `SELECT
-           COALESCE(SUM(paid_cents), 0) AS total_received_cents,
-           COALESCE(SUM(CASE WHEN status IN ('pendente', 'parcial') THEN (amount_cents - paid_cents) ELSE 0 END), 0) AS to_receive_cents,
-           COALESCE(SUM(CASE WHEN status = 'atrasado' THEN (amount_cents - paid_cents) ELSE 0 END), 0) AS overdue_receive_cents,
-           COALESCE(SUM(fee_cents), 0) AS total_payment_fees_cents
-         FROM receivables WHERE status != 'cancelado'`,
+           COALESCE(SUM(CASE WHEN from_wallet THEN 0 ELSE amount_cents END), 0) AS total_received_cents,
+           COALESCE(SUM(CASE WHEN from_wallet THEN amount_cents ELSE 0 END), 0) AS credit_used_cents
+         FROM (${PAYMENTS_SQL})`,
       )
       .get() as Record<string, number>;
+    const open = this.db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN status = 'atrasado' OR due_date < :today THEN 0 ELSE amount_cents - paid_cents END), 0) AS to_receive_cents,
+           COALESCE(SUM(CASE WHEN status = 'atrasado' OR due_date < :today THEN amount_cents - paid_cents ELSE 0 END), 0) AS overdue_receive_cents
+         FROM receivables WHERE status IN ('pendente', 'parcial', 'atrasado')`,
+      )
+      .get({ today }) as Record<string, number>;
+    const settled = this.db
+      .prepare(
+        `SELECT (SELECT COALESCE(SUM(settled_fee_cents), 0) FROM receivables) AS fees,
+                (SELECT COALESCE(SUM(refund_amount_cents), 0) FROM bookings) AS refunds`,
+      )
+      .get() as { fees: number; refunds: number };
 
     const pay = this.db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN status = 'pago' THEN amount_cents ELSE 0 END), 0) AS total_paid_suppliers_cents,
            COALESCE(SUM(CASE WHEN status IN ('pendente', 'atrasado') THEN amount_cents ELSE 0 END), 0) AS to_pay_suppliers_cents,
-           COALESCE(SUM(CASE WHEN status = 'atrasado' THEN amount_cents ELSE 0 END), 0) AS overdue_payables_cents
+           COALESCE(SUM(CASE WHEN status = 'atrasado' OR (status = 'pendente' AND due_date < :today) THEN amount_cents ELSE 0 END), 0) AS overdue_payables_cents
          FROM payables WHERE status != 'cancelado'`,
       )
-      .get() as Record<string, number>;
+      .get({ today }) as Record<string, number>;
 
     const comm = this.db
       .prepare(
@@ -879,14 +904,17 @@ export class FinanceService {
       .get() as Record<string, number>;
 
     const netCashPosition =
-      (rec.total_received_cents ?? 0) -
+      (received.total_received_cents ?? 0) -
+      settled.refunds -
+      settled.fees -
       (pay.total_paid_suppliers_cents ?? 0) -
       (comm.commissions_paid_cents ?? 0);
 
     return {
-      receivables: rec,
+      receivables: { ...received, ...open, total_payment_fees_cents: settled.fees },
       payables: pay,
       commissions: comm,
+      refunds_paid_cents: settled.refunds,
       net_cash_position_cents: netCashPosition,
     };
   }
@@ -912,12 +940,9 @@ export class FinanceService {
 
     const paidCents = Number(row.paid_cents);
     const status = String(row.status);
-    if (
-      (status !== ReceivableStatuses.PAGO && status !== ReceivableStatuses.PARCIAL) ||
-      paidCents <= 0
-    ) {
+    if (status === ReceivableStatuses.CANCELADO || paidCents <= 0) {
       throw new ConflictError(
-        `Recibo disponível somente para parcela paga ou parcial com valor recebido > 0 (status atual: '${status}')`,
+        `Recibo disponível somente para parcela com valor recebido > 0 (status atual: '${status}')`,
       );
     }
 
@@ -925,7 +950,7 @@ export class FinanceService {
       receipt_number: `REC-${String(row.booking_code)}-P${Number(row.installment_no)}`,
       issued_at: nowIso(),
       agency: getAgencyBranding(this.db),
-      pix: status === ReceivableStatuses.PARCIAL &&
+      pix: status !== ReceivableStatuses.PAGO &&
         Number(row.amount_cents) > paidCents && canIssuePix(getPixSettings(this.db))
         ? this.getReceivablePix(ctx, receivableId) : null,
       payer: {
@@ -1084,7 +1109,7 @@ export class FinanceService {
 
     if (payAmount > voucherRemaining) {
       throw new PolicyViolationError(
-        `Saldo do gift voucher '${code}' insuficiente: disponível=${voucherRemaining}, solicitado=${payAmount}`,
+        `Saldo do gift voucher '${code}' insuficiente: disponível ${formatBrl(voucherRemaining)}, solicitado ${formatBrl(payAmount)}`,
       );
     }
 
@@ -1143,7 +1168,7 @@ export class FinanceService {
       const remainingRefundable = Math.max(0, this.refundableBalance(booking) - this.pendingRefunds(bookingId));
       if (amountCents > remainingRefundable) {
         throw new ValidationError(
-          `Valor solicitado (${amountCents} cents) excede saldo reembolsável (${remainingRefundable} cents)`,
+          `Valor solicitado (${formatBrl(amountCents)}) excede saldo reembolsável (${formatBrl(remainingRefundable)})`,
         );
       }
       const now = nowIso();
@@ -1295,6 +1320,7 @@ export class FinanceService {
             )
             .run(amount, now, Number(current.booking_id));
         }
+        this.bookings.refreshOpenCommission(Number(current.booking_id));
       }
 
       recordAudit(this.db, {

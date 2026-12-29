@@ -3,6 +3,7 @@ import { getAgencyBranding, getPixSettings } from '../agency.ts';
 import { recordAudit } from '../audit.ts';
 import { runInImmediateTransaction } from '../database.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { pctOfCents } from '../money.ts';
 import { canIssuePix, makePix } from '../pix.ts';
 import { assertRole } from '../security.ts';
 import { Roles, type RequestContext } from '../types.ts';
@@ -132,7 +133,7 @@ export class PackageOrdersService {
       if (!Number.isSafeInteger(gross)) throw new ValidationError('O pedido excede o valor aceito.');
       const discount = pkg.discount_tiers.reduce((best, tier) =>
         seats >= tier.min_pax && tier.discount_pct > best ? tier.discount_pct : best, 0);
-      const total = gross - Math.round(gross * (discount / 100));
+      const total = gross - pctOfCents(gross, discount);
       if (total <= 0) throw new ConflictError('Consulte a agência para confirmar o valor deste grupo.');
       if (installments > pkg.installments_max || installments > total) {
         throw new ValidationError('Quantidade de parcelas acima do permitido para este pedido.');
@@ -143,7 +144,7 @@ export class PackageOrdersService {
       const now = nowIso();
       const expiresAt = new Date(Date.parse(now) + 48 * 60 * 60_000).toISOString();
       const seq = this.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'package_orders'").get();
-      const code = `PED-${now.slice(0, 4)}-${String(Number(seq?.seq ?? 0) + 1).padStart(4, '0')}`;
+      const code = `PED-${todayIso().slice(0, 4)}-${String(Number(seq?.seq ?? 0) + 1).padStart(4, '0')}`;
       const earlier = this.db.prepare(
         "SELECT 1 FROM package_waitlist WHERE package_id = ? AND status = 'aguardando' AND seats_requested <= ? LIMIT 1",
       ).get(packageId, pkg.seats_available);

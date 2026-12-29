@@ -124,7 +124,7 @@ test('CRM, proposta pública, reserva, Pix real, extrato, resumo fiscal, prévia
   assert.deepEqual([dre.client_paid_cents, dre.supplier_paid_cents, dre.gross_revenue_cents], [120_000, 100_000, 120_000]);
   const month = today.slice(0, 7);
   const fiscal = await ok('GET', '/api/finance/fiscal-summary?month=' + month);
-  assert.deepEqual(fiscal, { month, basis: 'caixa', gross_revenue_cents: 120_000,
+  assert.deepEqual(fiscal, { month, basis: 'caixa', gross_revenue_cents: 120_000, refunds_cents: 0,
     supplier_transfers_cents: 100_000, intermediation_base_cents: 20_000 });
   const preview = await ok<{ penalty_cents: number; refundable_cents: number }>(
     'GET', '/api/bookings/' + booking.id + '/cancel-preview?as_of_date=' + today,

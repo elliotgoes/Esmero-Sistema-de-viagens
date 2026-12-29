@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { recordAudit } from '../audit.ts';
 import { runInTransaction } from '../database.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { PAYMENTS_SQL } from '../payments.ts';
 import { assertRole, decryptSensitive, encryptSensitive, maskDocumentNumber } from '../security.ts';
 import type {
   CustomerType,
@@ -26,6 +27,7 @@ import {
   isValidCpf,
   nowIso,
   onlyDigits,
+  todayIso,
 } from '../validators.ts';
 
 const VALID_VIP = new Set<string>(Object.values(VipTiers));
@@ -672,7 +674,7 @@ export class CrmService {
            COUNT(*) AS total_quotes,
            SUM(CASE WHEN status = 'convertida' THEN 1 ELSE 0 END) AS converted_quotes
          FROM quotes
-         WHERE customer_id = ?`,
+         WHERE customer_id = ? AND status != 'substituida'`,
       )
       .get(customerId) as { total_quotes: number; converted_quotes: number | null };
 
@@ -696,13 +698,14 @@ export class CrmService {
     const receivableStats = this.db
       .prepare(
         `SELECT
-           COALESCE(SUM(paid_cents), 0) AS total_paid_cents,
-           COALESCE(SUM(CASE WHEN status IN ('pendente', 'parcial', 'atrasado') THEN (amount_cents - paid_cents) ELSE 0 END), 0) AS open_receivables_cents,
-           COALESCE(SUM(CASE WHEN status = 'atrasado' THEN (amount_cents - paid_cents) ELSE 0 END), 0) AS overdue_cents
+           (SELECT COALESCE(SUM(amount_cents), 0) FROM (${PAYMENTS_SQL})
+             WHERE customer_id = :customer AND NOT from_wallet) AS total_paid_cents,
+           COALESCE(SUM(amount_cents - paid_cents), 0) AS open_receivables_cents,
+           COALESCE(SUM(CASE WHEN status = 'atrasado' OR due_date < :today THEN amount_cents - paid_cents ELSE 0 END), 0) AS overdue_cents
          FROM receivables
-         WHERE customer_id = ?`,
+         WHERE customer_id = :customer AND status IN ('pendente', 'parcial', 'atrasado')`,
       )
-      .get(customerId) as {
+      .get({ customer: customerId, today: todayIso() }) as {
       total_paid_cents: number;
       open_receivables_cents: number;
       overdue_cents: number;

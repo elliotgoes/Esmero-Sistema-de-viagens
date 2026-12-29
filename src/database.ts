@@ -262,6 +262,7 @@ export function initializeSchema(db: DatabaseSync): void {
       discount_pct REAL NOT NULL DEFAULT 0,
       promo_code TEXT,
       promo_discount_cents INTEGER NOT NULL DEFAULT 0,
+      manual_discount_cents INTEGER NOT NULL DEFAULT 0,
       total_sell_cents INTEGER NOT NULL DEFAULT 0,
       estimated_margin_cents INTEGER NOT NULL DEFAULT 0,
       discount_approved_by INTEGER REFERENCES users(id),
@@ -369,6 +370,7 @@ export function initializeSchema(db: DatabaseSync): void {
       amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
       paid_cents INTEGER NOT NULL DEFAULT 0 CHECK(paid_cents >= 0),
       fee_cents INTEGER NOT NULL DEFAULT 0 CHECK(fee_cents >= 0),
+      settled_fee_cents INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pendente' CHECK(status IN ('pendente', 'parcial', 'pago', 'atrasado', 'cancelado')),
       paid_at TEXT,
       notes TEXT
@@ -783,6 +785,24 @@ export function initializeSchema(db: DatabaseSync): void {
   ensureColumn(db, 'package_templates', 'discount_tiers_json', 'TEXT');
   ensureColumn(db, 'quotes', 'promo_code', 'TEXT');
   ensureColumn(db, 'quotes', 'promo_discount_cents', 'INTEGER NOT NULL DEFAULT 0');
+  if (ensureColumn(db, 'quotes', 'manual_discount_cents', 'INTEGER NOT NULL DEFAULT 0')) {
+    // Antes o desconto extra só existia somado ao total: o que não é de item, cupom ou faixa do pacote era extra.
+    db.exec(`
+      UPDATE quotes SET manual_discount_cents = MAX(0, discount_cents - promo_discount_cents
+        - COALESCE((SELECT SUM(discount_cents) FROM quote_items WHERE quote_id = quotes.id), 0)
+        - CAST(ROUND(
+            COALESCE((SELECT SUM(sell_brl_cents) FROM quote_items WHERE quote_id = quotes.id), 0)
+            * COALESCE((SELECT MAX(json_extract(tier.value, '$.discount_pct'))
+                FROM package_templates p, json_each(IIF(json_valid(p.discount_tiers_json), p.discount_tiers_json, '[]')) tier
+                WHERE p.id = quotes.package_id AND json_extract(tier.value, '$.min_pax') <= quotes.travelers_count), 0)
+            / 100.0) AS INTEGER))
+      WHERE discount_cents > 0;
+    `);
+  }
+  if (ensureColumn(db, 'receivables', 'settled_fee_cents', 'INTEGER NOT NULL DEFAULT 0')) {
+    // A taxa prevista já se realizou na mesma proporção em que a parcela foi paga.
+    db.exec('UPDATE receivables SET settled_fee_cents = CAST(ROUND(1.0 * fee_cents * paid_cents / amount_cents) AS INTEGER) WHERE paid_cents > 0');
+  }
   ensureColumn(db, 'package_orders', 'children_count', 'INTEGER NOT NULL DEFAULT 0 CHECK(children_count BETWEEN 0 AND seats_requested)');
   ensureColumn(db, 'package_orders', 'child_unit_price_cents', 'INTEGER NOT NULL DEFAULT 0 CHECK(child_unit_price_cents >= 0)');
   ensureColumn(db, 'package_orders', 'installments_count', 'INTEGER NOT NULL DEFAULT 1 CHECK(installments_count >= 1)');
@@ -812,22 +832,34 @@ export function initializeSchema(db: DatabaseSync): void {
       WHERE waitlist_entry_id IS NOT NULL;
   `);
 
+  refreshPromoUsage(db);
   db.prepare(
     `INSERT OR IGNORE INTO agency_settings
      (id, trade_name, updated_at) VALUES (1, 'Minha Agência', ?)`,
   ).run(nowIso());
 }
 
+/** Cria a coluna que faltar e avisa se criou, para quem precisa preencher o histórico uma única vez. */
 export function ensureColumn(
   db: DatabaseSync,
   table: string,
   column: string,
   ddl: string,
-): void {
+): boolean {
   const cols = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === column)) {
-    db.exec(`ALTER TABLE "${table}" ADD COLUMN ${column} ${ddl}`);
-  }
+  if (cols.some((c) => c.name === column)) return false;
+  db.exec(`ALTER TABLE "${table}" ADD COLUMN ${column} ${ddl}`);
+  return true;
+}
+
+/** Usos de um cupom (ou de todos): cotações vivas ou vendidas; rejeitada, expirada e substituída devolvem o uso. */
+export function refreshPromoUsage(db: DatabaseSync, code: string | null = null): void {
+  db.prepare(
+    `UPDATE promo_codes SET used_count = (
+       SELECT COUNT(*) FROM quotes
+       WHERE promo_code = promo_codes.code AND status NOT IN ('rejeitada', 'expirada', 'substituida')
+     ) WHERE :code IS NULL OR code = :code`,
+  ).run({ code });
 }
 
 function migratePackageWaitlist(db: DatabaseSync): void {

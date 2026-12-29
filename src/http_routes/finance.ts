@@ -94,10 +94,11 @@ export function registerFinanceRoutes(app: AgencyApp, add: AddRoute): void {
     const decimal = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
     const row = [
       csvSafeCell(data.month, ';'), csvSafeCell(data.basis, ';'),
-      decimal(data.gross_revenue_cents), decimal(data.supplier_transfers_cents), decimal(data.intermediation_base_cents),
+      decimal(data.gross_revenue_cents), decimal(data.refunds_cents), decimal(data.supplier_transfers_cents),
+      decimal(data.intermediation_base_cents),
     ];
     return new RawHttpResponse(
-      '\uFEFFmês;regime;receita_bruta;repasses;base_intermediação\r\n' + row.join(';'),
+      '\uFEFFmês;regime;receita_bruta;devoluções;repasses;base_intermediação\r\n' + row.join(';'),
       'text/csv; charset=utf-8',
     );
   });

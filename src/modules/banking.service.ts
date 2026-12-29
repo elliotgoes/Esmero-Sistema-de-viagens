@@ -136,7 +136,7 @@ export class BankingService {
         if ((incoming ? 'entrada' : 'saida') !== tx.direction || balance !== Math.abs(Number(tx.amount_cents))) {
           throw new ValidationError('A direção e o valor do extrato devem corresponder ao saldo em aberto.');
         }
-        const paidAt = String(tx.posted_at) + 'T00:00:00.000Z';
+        const paidAt = String(tx.posted_at);
         if (incoming) this.finance.payReceivable(ctx, entity, { amount_cents: balance, method: PaymentMethods.TRANSFERENCIA, paid_at: paidAt });
         else this.finance.payPayable(ctx, entity, paidAt);
       }

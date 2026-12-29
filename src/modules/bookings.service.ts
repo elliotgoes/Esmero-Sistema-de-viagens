@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { getAgencyBranding } from '../agency.ts';
 import { recordAudit } from '../audit.ts';
 import { csvSafeCell } from '../csv.ts';
-import { runInImmediateTransaction } from '../database.ts';
+import { runInImmediateTransaction, runInTransaction } from '../database.ts';
 import {
   AuthError,
   ConflictError,
@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from '../errors.ts';
 import { buildBookingIcal } from '../ical.ts';
+import { pctOfCents } from '../money.ts';
 import { assertRole } from '../security.ts';
 import {
   createOrReuseShareLink,
@@ -83,7 +84,7 @@ interface BookingInsuranceInput {
 
 export function nextBookingCode(db: DatabaseSync): string {
   const tail = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM bookings').get();
-  return `RES-${new Date().getUTCFullYear()}-${String(Number(tail?.id) + 1).padStart(4, '0')}`;
+  return `RES-${todayIso().slice(0, 4)}-${String(Number(tail?.id) + 1).padStart(4, '0')}`;
 }
 
 export class BookingsService {
@@ -607,18 +608,21 @@ export class BookingsService {
       ? assertIsoDate(input.supplier_deadline, 'supplier_deadline')
       : (item.supplier_deadline as string | null);
 
-    this.db
-      .prepare(
-        `UPDATE booking_items SET pnr_code = ?, ticket_number = ?, status = ?, supplier_deadline = ?, notes = ? WHERE id = ?`,
-      )
-      .run(
-        input.pnr_code !== undefined ? input.pnr_code.trim().toUpperCase() || null : (item.pnr_code as string | null),
-        input.ticket_number !== undefined ? input.ticket_number.trim() || null : (item.ticket_number as string | null),
-        nextStatus,
-        deadline,
-        input.notes !== undefined ? input.notes.trim() || null : (item.notes as string | null),
-        itemId,
-      );
+    runInTransaction(this.db, () => {
+      this.db
+        .prepare(
+          `UPDATE booking_items SET pnr_code = ?, ticket_number = ?, status = ?, supplier_deadline = ?, notes = ? WHERE id = ?`,
+        )
+        .run(
+          input.pnr_code !== undefined ? input.pnr_code.trim().toUpperCase() || null : (item.pnr_code as string | null),
+          input.ticket_number !== undefined ? input.ticket_number.trim() || null : (item.ticket_number as string | null),
+          nextStatus,
+          deadline,
+          input.notes !== undefined ? input.notes.trim() || null : (item.notes as string | null),
+          itemId,
+        );
+      if (nextStatus !== item.status) this.syncSupplierCosts(bookingId, itemId, nextStatus);
+    });
 
     // Auto-promove reserva de 'pendente' para 'confirmada' se houver ao menos 1 item ativo e todos ativos estiverem confirmados/emitidos
     if (booking.status === BookingStatuses.PENDENTE) {
@@ -654,6 +658,71 @@ export class BookingsService {
       after: { pnr_code: input.pnr_code, ticket_number: input.ticket_number, status: nextStatus },
     });
     return this.getBookingById(bookingId);
+  }
+
+  /**
+   * Serviço cancelado não gera repasse: a conta em aberto é encerrada e sai do custo da reserva.
+   * Repasse já pago continua no custo, e reativar o serviço reabre a conta. O preço ao cliente não muda.
+   */
+  private syncSupplierCosts(bookingId: number, itemId: number, status: BookingItemStatus): void {
+    if (status === BookingItemStatuses.CANCELADO) {
+      this.db
+        .prepare("UPDATE payables SET status = 'cancelado' WHERE booking_item_id = ? AND status IN ('pendente', 'atrasado')")
+        .run(itemId);
+    } else {
+      this.db
+        .prepare("UPDATE payables SET status = 'pendente' WHERE booking_item_id = ? AND status = 'cancelado'")
+        .run(itemId);
+    }
+    this.db
+      .prepare(
+        `UPDATE bookings SET updated_at = ?, total_cost_cents = (
+           SELECT COALESCE(SUM(i.cost_brl_cents), 0) FROM booking_items i
+           WHERE i.booking_id = bookings.id AND (i.status <> 'cancelado' OR EXISTS (
+             SELECT 1 FROM payables p WHERE p.booking_item_id = i.id AND p.status = 'pago'))
+         ) WHERE id = ?`,
+      )
+      .run(nowIso(), bookingId);
+    this.refreshOpenCommission(bookingId);
+  }
+
+  /**
+   * Resultado da reserva antes da comissão: receita menos devoluções, fornecedores e taxas de pagamento.
+   * Na cancelada só conta o que aconteceu: entrou o que o cliente pagou, fica a multa retida e o custo é o repasse já pago.
+   */
+  resultBeforeCommission(bookingId: number) {
+    const row = this.db
+      .prepare(
+        `SELECT b.*,
+           (SELECT COALESCE(SUM(amount_cents), 0) FROM payables
+             WHERE booking_id = b.id AND status = 'pago') AS supplier_paid_cents,
+           (SELECT COALESCE(SUM(CASE WHEN status = 'cancelado' THEN settled_fee_cents ELSE fee_cents END), 0)
+             FROM receivables WHERE booking_id = b.id) AS payment_fees_cents
+         FROM bookings b WHERE b.id = ?`,
+      )
+      .get(bookingId);
+    if (!row) throw new NotFoundError('Reserva', bookingId);
+    const cancelled = row.status === BookingStatuses.CANCELADA;
+    const paid = Number(row.total_paid_cents);
+    const returned = Number(row.refund_amount_cents) + Number(row.credit_issued_cents);
+    const retained = Math.max(0, Math.min(paid - returned, Number(row.cancellation_penalty_cents)));
+    const grossRevenue = cancelled ? paid : Number(row.total_sell_cents);
+    const refunds = cancelled ? paid - retained : returned;
+    const supplierCost = Number(cancelled ? row.supplier_paid_cents : row.total_cost_cents);
+    const paymentFees = Number(row.payment_fees_cents);
+    return { grossRevenue, refunds, supplierCost, paymentFees, result: grossRevenue - refunds - supplierCost - paymentFees };
+  }
+
+  /** Comissão ainda não paga acompanha a margem quando muda a taxa, o custo ou uma devolução. */
+  refreshOpenCommission(bookingId: number): void {
+    const open = this.db
+      .prepare("SELECT id, rate_pct FROM commissions WHERE booking_id = ? AND status IN ('prevista', 'liberada')")
+      .get(bookingId);
+    if (!open) return;
+    const base = this.resultBeforeCommission(bookingId).result;
+    this.db
+      .prepare('UPDATE commissions SET base_margin_cents = ?, commission_cents = ? WHERE id = ?')
+      .run(base, pctOfCents(Math.max(0, base), Number(open.rate_pct)), Number(open.id));
   }
 
   checkPreDepartureReadiness(bookingId: number, asOfDate = todayIso()) {

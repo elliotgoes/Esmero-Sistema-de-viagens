@@ -9,6 +9,7 @@ import {
   PolicyViolationError,
   ValidationError,
 } from '../errors.ts';
+import { formatBrl } from '../money.ts';
 import { assertRole } from '../security.ts';
 import { csvSafeCell } from '../csv.ts';
 import type { IncidentStatus, RequestContext } from '../types.ts';
@@ -78,7 +79,13 @@ export class OperationsService {
         input.quoteId ?? null,
         input.travelerId ?? null,
       );
-    if (existing) return false;
+    if (existing) {
+      // O alerta segue o mesmo, mas os dias e as quantidades do texto mudam a cada varredura.
+      this.db
+        .prepare('UPDATE operational_alerts SET message = ?, due_date = ? WHERE id = ?')
+        .run(input.message, input.dueDate ?? null, Number(existing.id));
+      return false;
+    }
 
     this.db
       .prepare(
@@ -121,7 +128,7 @@ export class OperationsService {
               bookingId,
               alertType: 'CHECKIN_JANELA',
               severity: 'alta',
-              message: `Check-in da reserva ${b.code} (${b.destination}) abre em ${daysToDep} dia(s)`,
+              message: `Check-in da reserva ${b.code} (${b.destination}) aberto: embarque em ${daysToDep} dia(s)`,
               dueDate: String(b.departure_date),
             })
           ) {
@@ -145,7 +152,7 @@ export class OperationsService {
                 bookingId,
                 alertType: 'PNR_PENDENTE',
                 severity: 'critica',
-                message: `Reserva ${b.code} embarca em ${daysToDep} dia(s) com ${pendingItems.cnt} item(ns) sem PNR/emissão`,
+                message: `Reserva ${b.code} ${daysToDep < 0 ? `embarcou há ${-daysToDep}` : `embarca em ${daysToDep}`} dia(s) com ${pendingItems.cnt} item(ns) sem PNR/emissão`,
                 dueDate: String(b.departure_date),
               })
             ) {
@@ -622,7 +629,7 @@ export class OperationsService {
            SUM(CASE WHEN status = 'convertida' THEN 1 ELSE 0 END) AS converted,
            SUM(CASE WHEN status = 'expirada' THEN 1 ELSE 0 END) AS expired,
            SUM(CASE WHEN status = 'rejeitada' THEN 1 ELSE 0 END) AS rejected
-         FROM quotes`,
+         FROM quotes WHERE status != 'substituida'`,
       )
       .get() as Record<string, number | null>;
 
@@ -634,7 +641,8 @@ export class OperationsService {
            SUM(CASE WHEN status = 'cancelada' THEN 1 ELSE 0 END) AS cancelled,
            COALESCE(SUM(CASE WHEN status != 'cancelada' THEN total_sell_cents ELSE 0 END), 0) AS gross_revenue_cents,
            COALESCE(SUM(CASE WHEN status != 'cancelada' THEN total_cost_cents ELSE 0 END), 0) AS total_cost_cents,
-           COALESCE(SUM(cancellation_penalty_cents), 0) AS penalty_revenue_cents
+           COALESCE(SUM(CASE WHEN status = 'cancelada' THEN MAX(0, MIN(cancellation_penalty_cents,
+             total_paid_cents - refund_amount_cents - credit_issued_cents)) ELSE 0 END), 0) AS penalty_revenue_cents
          FROM bookings`,
       )
       .get() as Record<string, number | null>;
@@ -916,7 +924,7 @@ export class OperationsService {
           entity_id: Number(row.booking_id),
           code: String(row.booking_code),
           title: `Receber Parcela #${Number(row.installment_no)} (${String(row.booking_code)})`,
-          subtitle: `${String(row.customer_name)} — R$ ${(remaining / 100).toFixed(2)}`,
+          subtitle: `${String(row.customer_name)} — ${formatBrl(remaining)}`,
           status: String(row.status),
         });
       }
@@ -946,7 +954,7 @@ export class OperationsService {
           entity_id: Number(row.booking_id),
           code: String(row.booking_code),
           title: `Repasse ${String(row.supplier_name)} (${String(row.booking_code)})`,
-          subtitle: `R$ ${(Number(row.amount_cents) / 100).toFixed(2)}`,
+          subtitle: formatBrl(row.amount_cents),
           status: String(row.status),
         });
       }

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { recordAudit } from '../audit.ts';
 import { runInTransaction } from '../database.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { convertCents, pctOfCents } from '../money.ts';
 import { assertRole } from '../security.ts';
 import type { RequestContext, ServiceType } from '../types.ts';
 import { Roles, ServiceTypes } from '../types.ts';
@@ -323,8 +324,8 @@ export class CatalogService {
   } {
     const cents = assertNonNegativeInt(amountOrigCents, 'amount_orig_cents');
     const fx = this.getLatestFxRate(currencyCode);
-    const baseBrlCents = Math.round(cents * fx.effective_rate);
-    const iofCents = Math.round(baseBrlCents * (fx.iof_pct / 100));
+    const baseBrlCents = convertCents(cents, fx.effective_rate);
+    const iofCents = pctOfCents(baseBrlCents, fx.iof_pct);
     return {
       currency_code: fx.currency_code,
       amount_orig_cents: cents,
@@ -442,15 +443,18 @@ export class CatalogService {
     const capTotal = Number(row.capacity_total);
     const buffer = Number(row.overbooking_buffer ?? 0);
     const reserved = Number(row.capacity_reserved);
+    const held = Number(row.seats_held ?? 0);
+    const storefrontSeats = Math.max(0, capTotal - reserved - held);
     return {
       ...row,
       overbooking_buffer: buffer,
-      capacity_available: Math.max(0, capTotal + buffer - reserved),
+      // Mesma regra da reserva: com pedido da vitrine segurando vaga, o overbooking não pode ser usado.
+      capacity_available: held > 0 ? storefrontSeats : Math.max(0, capTotal + buffer - reserved),
       inclusions: this.parseJsonArray<string>(row.inclusions_json),
       exclusions: this.parseJsonArray<string>(row.exclusions_json),
       discount_tiers: this.parseJsonArray<PackageDiscountTier>(row.discount_tiers_json),
       highlights: this.parseJsonArray<string>(row.highlights_json),
-      storefront_seats_available: Math.max(0, capTotal - reserved - Number(row.seats_held ?? 0)),
+      storefront_seats_available: storefrontSeats,
     };
   }
 
@@ -753,8 +757,7 @@ export class CatalogService {
       if (pkg.status === 'encerrado' || pkg.status === 'cancelado') {
         throw new ConflictError(`Pacote ${packageId} está '${pkg.status}'`);
       }
-      const available = storefrontOrderId != null || Number(pkg.seats_held) > 0
-        ? Number(pkg.storefront_seats_available) : Number(pkg.capacity_available);
+      const available = storefrontOrderId != null ? pkg.storefront_seats_available : pkg.capacity_available;
       throw new ConflictError(`Vagas insuficientes no pacote '${pkg.title}': disponíveis=${available}, solicitadas=${qty}`);
     }
     return this.getPackageById(packageId);
