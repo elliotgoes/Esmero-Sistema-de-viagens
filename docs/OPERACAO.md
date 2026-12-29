@@ -22,6 +22,7 @@
 | Aviso de seguro | Em viagem internacional, o sistema aceita um item de seguro ativo ou uma apólice ativa que cubra da partida ao retorno, inclusive. Uma apólice parcial, sozinha, mantém o aviso. |
 | Passaporte em viagem internacional | O checklist aplica a regra interna de vencimento mínimo de seis meses após o retorno. |
 | Passageiros de um pacote | A lista mostra quantas vagas da reserva estão ocupadas. Quando todas estiverem ocupadas, remova o passageiro que será substituído antes de incluir outro. A troca mantém as vagas da reserva. |
+| Serviço cancelado dentro da reserva | A conta em aberto do fornecedor é encerrada e sai do custo. O preço ao cliente não muda: se houver devolução, abra um pedido de reembolso. Reativar o serviço reabre a conta. |
 | Cancelamento | Confira a multa e o saldo que voltará ao cliente. Se o saldo mudar antes da confirmação, reabra a prévia e revise os valores. O cancelamento libera somente as vagas daquela reserva e retira os links de voucher e calendário do rastreio. |
 | Pedido de reembolso | Informe motivo, valor e modalidade. O pedido começa em `solicitado`. Gerente, financeiro ou administrador podem analisar, aprovar, rejeitar ou processar. `processado` registra a devolução ou o crédito em carteira. O pedido termina com o processamento ou a rejeição. |
 
@@ -78,6 +79,19 @@ Propostas com reserva vinculada, vouchers e recibos com saldo aberto também pod
 3. Revise as sugestões. O sistema compara o saldo em aberto, o sentido do lançamento e a diferença de até cinco dias entre as datas. Também é possível procurar uma correspondência de mesmo valor fora desse intervalo.
 4. Confirme a correspondência. O sistema registra a baixa e atualiza o saldo conciliado na mesma transação.
 
+### Como o sistema faz as contas
+
+| Conta | Regra |
+| --- | --- |
+| Arredondamento | Os valores são guardados em centavos e meio centavo sobe: 15% de R$ 0,50 dá R$ 0,08. |
+| Preço do serviço | O custo na moeda original é convertido pelo câmbio com spread e recebe o IOF. Sobre esse custo entram o markup e a taxa fixa e sai o desconto do serviço. |
+| Total da cotação | A faixa de grupo e o cupom incidem sobre a soma dos serviços. O desconto extra informado no envio soma-se aos dois. Só os descontos dados à mão contam para a alçada do consultor. |
+| Taxa de pagamento | Sem taxa informada, o cartão de crédito usa 3,2% e os demais meios não têm taxa. Vale o meio usado em cada pagamento, não o previsto na parcela. |
+| Comissão | Percentual do consultor sobre a venda menos devoluções, fornecedores e taxas. É liberada quando o cliente quita a viagem e acompanha as mudanças até ser paga. |
+| Multa de cancelamento | Sobre o valor da viagem: 10% com 30 dias ou mais de antecedência, 25% de 15 a 29 dias, 50% de 7 a 14 e 80% com menos de 7. O que o cliente pagou acima da multa volta como reembolso ou crédito. |
+| Caixa líquido | Valores recebidos menos reembolsos, taxas, repasses e comissões pagas. |
+| Datas | Vencimentos, validades, multas e meses seguem o horário de Brasília. |
+
 ### Conferir o resumo para NFS-e
 
-Em **Resumo fiscal (NFS-e)**, selecione o mês e baixe em CSV ou JSON. O relatório usa regime de caixa. A base operacional de intermediação é a receita recebida menos os repasses pagos a fornecedores no período. Confira a natureza da operação, os documentos dos fornecedores e as regras do município antes de usar valores na declaração ou emissão. [Orientações do Portal Nacional da NFS-e](https://www.gov.br/nfse/pt-br/perguntas-frequentes/teste-do-perguntas)
+Em **Resumo fiscal (NFS-e)**, selecione o mês e baixe em CSV ou JSON. O relatório usa regime de caixa. A base operacional de intermediação é a receita recebida menos os reembolsos pagos ao cliente e os repasses pagos a fornecedores no período. O uso de crédito da carteira não entra como receita, porque esse dinheiro já foi contado quando o cliente pagou a viagem original. Confira a natureza da operação, os documentos dos fornecedores e as regras do município antes de usar valores na declaração ou emissão. [Orientações do Portal Nacional da NFS-e](https://www.gov.br/nfse/pt-br/perguntas-frequentes/teste-do-perguntas)

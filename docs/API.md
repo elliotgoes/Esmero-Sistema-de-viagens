@@ -34,7 +34,7 @@ Substitua `:id` pelo identificador do recurso e `:token` pelo token do link. Val
 | Contas bancárias | `GET /api/finance/bank-accounts` e `POST /api/finance/bank-accounts` | Lista saldos conciliados ou cadastra conta com saldo inicial. |
 | Importar extrato | `POST /api/finance/bank-statements/import` | `bank_account_id`, `content` e formato opcional `ofx` ou `csv`. |
 | Conciliar lançamento | `GET /api/finance/reconciliation` e `POST /api/finance/reconciliation/:txId/match` | Consulta sugestões e registra a baixa ou marca como ignorado. |
-| Resumo fiscal | `GET /api/finance/fiscal-summary?month=AAAA-MM` | Receita recebida, repasses pagos e base operacional em centavos. |
+| Resumo fiscal | `GET /api/finance/fiscal-summary?month=AAAA-MM` | Receita recebida, reembolsos pagos (`refunds_cents`), repasses pagos e base operacional em centavos. |
 | Prévia de cancelamento | `GET /api/bookings/:id/cancel-preview` | Mostra multa, saldo a devolver e comissão afetada. |
 | Cancelar reserva | `POST /api/bookings/:id/cancel` | Envie `reason` e `refund_mode` (`credito` ou `reembolso`). Os campos de conferência da prévia são opcionais e estão descritos abaixo. |
 | Duplicar cotação | `POST /api/quotes/:id/duplicate` | Aceita `customer_id`, `title`, `departure_date` e `return_date`. |

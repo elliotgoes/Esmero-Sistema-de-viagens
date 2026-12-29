@@ -2,6 +2,13 @@
 
 ## Em desenvolvimento
 
+- **Conferência das contas**: revisão de preços, descontos, parcelas, taxas, comissões, cancelamentos, caixa e relatórios. As regras estão em [Como o sistema faz as contas](docs/OPERACAO.md#como-o-sistema-faz-as-contas).
+  - **Cotações**: faixa de grupo, cupom e desconto extra são recalculados a cada mudança e não se apagam nem se acumulam. O cupom volta a ficar disponível quando a cotação é rejeitada ou expira. Os serviços da reserva e as linhas da proposta somam o total. A alçada também vale no aceite pelo portal público.
+  - **Financeiro**: reembolsos saem do caixa, do resumo fiscal e do DRE. Crédito de carteira não conta como dinheiro novo. A taxa segue o meio usado em cada pagamento, e a comissão acompanha a margem até ser paga. Parcela vencida aparece no caixa sem depender da varredura.
+  - **Reservas e indicadores**: cancelar um serviço encerra a conta a pagar dele. Para serviços cancelados antes desta versão, reative e cancele de novo. Vagas seguradas pela vitrine saem das vagas livres. Revisões de cotação não reduzem mais a taxa de conversão.
+  - **Telas**: `1.500` vale R$ 1.500,00, e texto que não é um valor é recusado em vez de virar zero. Vencimentos, validades e meses seguem o horário de Brasília.
+  - Na primeira inicialização, um banco de versão anterior recebe as colunas novas com o histórico preenchido. Faça um backup antes de atualizar.
+  - O CSV do resumo fiscal ganhou a coluna `devoluções`, entre a receita e os repasses.
 - **Design System TeamTalk integrado ao sistema**: paleta unificada (`#FF9900`, `#161D26`, `#006CE0`, `#F5F5F5`) com tokens estruturados em `public/design-tokens.json`, modo escuro via `color-scheme`, alvos de toque 44–48 px, skip link, barra superior escura com **Menu Conta** acessível e navegação inferior dedicada no celular.
 - **Melhorias operacionais e financeiras**: reserva avulsa (`POST /api/bookings`), exportação CSV da lista de quartos (`GET /api/bookings/:id/rooms.csv`), edição/cancelamento de apólices de seguro, cadastro rápido de fornecedor direto na cotação, suporte a adultos/crianças e parcelamento na vitrine com expiração automática de pedidos em 48 h, e proteção transacional de saldo reembolsável.
 - **Módulo TeamTalk & Inbox (`/teamtalk`)**: conversas diretas, grupos, comunidades e canais vinculados a reservas/cotações com atualização em tempo real via SSE, **Quadro Inbox estilo Linear** (situação, prioridade e favoritos privados por usuário), confirmação de leitura efetiva por destinatário, respostas citadas, menu `+` com **anexos PDF validados pela assinatura `%PDF-`** no servidor (com auditoria e autorização estrita por participação), compartilhamento de cartões de cliente/colega/reserva e **enquetes interativas**.
